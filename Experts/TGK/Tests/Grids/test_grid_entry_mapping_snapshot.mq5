@@ -826,10 +826,15 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
     ready_source.LastSequence(),
     "A3-08 ACTIVE without Mapping");
 
+  // STATE payload v2 appends has_fixed_lot|fixed_lot|fixed_lot_migration_key
+  // after the Anchor State field, so the header pattern includes them.
   string ready_with_mapping_payload = active_payload;
   Tests.AssertEqualInt(
     "A3-08 set READY while Mapping remains serialized",
-    StringReplace(ready_with_mapping_payload, "|200|1|R", "|200|0|R"),
+    StringReplace(
+      ready_with_mapping_payload,
+      "|200|1|0|0|-|R",
+      "|200|0|0|0|-|R"),
     1);
   AssertRejectedAnchorSnapshot(
     instance_id + "_A308_READY_MAPPED",

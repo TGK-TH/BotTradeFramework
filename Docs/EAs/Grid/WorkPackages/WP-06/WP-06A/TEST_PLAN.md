@@ -36,6 +36,7 @@
 | A-24 | Replay schema-v2 FIXED_LOT_MIGRATION record after restart/recovery | Fixed Lot projection restored exactly; v2 record replay is deterministic/idempotent while legacy v1 journal records remain readable |
 | A-25 | Duplicate migration record | Identical migration is a no-op; conflicting identity/value/version fails closed |
 | A-26 | Snapshot written/compacted after successful migration, then restart | New Snapshot retains Fixed Lot, presence flag and deterministic migration key; duplicate migration remains idempotent and conflicting migration fails closed |
+| A-27 | Migrate at Config Epoch 1, commit RESET_COMMITTED at Epoch 2, compact Snapshot and restart; then replay identical/conflicting Epoch-1 migration records | Restore succeeds at Epoch 2; Fixed Lot and original Epoch-1 migration key remain unchanged; identical old-source duplicate is idempotent; conflicting duplicate fails closed |
 
 ## Regression / Evidence
 - Compile production EA and test EA.

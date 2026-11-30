@@ -457,16 +457,28 @@ private:
   {
     string fields[];
     if(StringSplit(line, '|', fields) != 6 ||
-       fields[0] != "TGKJ" ||
-       StringToInteger(fields[1]) != TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION)
+       fields[0] != "TGKJ")
       return false;
+
+    // Readers accept the legacy schema 1 envelope and schema 2.
+    long schema_version = StringToInteger(fields[1]);
+    if((schema_version != TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION &&
+        schema_version != TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION) ||
+       StringFormat("%d", (int)schema_version) != fields[1])
+      return false;
+
+    // Only schema 2 may carry the Fixed Lot migration record.
+    int max_record_type = schema_version ==
+                            TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION
+                          ? (int)TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE
+                          : (int)TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION;
 
     long sequence = StringToInteger(fields[2]);
     int type = (int)StringToInteger(fields[3]);
     if(sequence != expected_sequence ||
        sequence <= 0 ||
        type < TGK_GRID_MAPPING_RECORD_ENTRY_INTENT ||
-       type > TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE)
+       type > max_record_type)
       return false;
 
     string body = StringSubstr(
@@ -1107,7 +1119,7 @@ private:
   bool IsValidRecordType(ENUM_TGK_GRID_MAPPING_RECORD_TYPE record_type)
   {
     return record_type >= TGK_GRID_MAPPING_RECORD_ENTRY_INTENT &&
-           record_type <= TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
+           record_type <= TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION;
   }
 
 public:

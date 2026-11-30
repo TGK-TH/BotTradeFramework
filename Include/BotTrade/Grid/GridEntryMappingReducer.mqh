@@ -7,6 +7,126 @@
 // Typed payload version is independent from the outer Journal record schema.
 #define TGK_GRID_MAPPING_PAYLOAD_VERSION "v1"
 
+// D-06-04: only the STATE Snapshot payload advanced to v2 so it can carry the
+// canonical Fixed Lot projection. Every other typed payload stays at v1.
+#define TGK_GRID_MAPPING_STATE_PAYLOAD_VERSION "v2"
+#define TGK_GRID_MAPPING_STATE_LEGACY_PAYLOAD_VERSION "v1"
+#define TGK_GRID_FIXED_LOT_MIGRATION_SCHEMA_VERSION 1
+#define TGK_GRID_FIXED_LOT_ABSENT_TOKEN "-"
+
+// Number of decimals carried by a volume step, capped at the framework limit.
+int TGKGridVolumeDigits(double step)
+{
+  int digits = 0;
+  double scaled = step;
+  while(digits < 8 && MathAbs(scaled - MathRound(scaled)) > 0.0000001)
+  {
+    scaled *= 10.0;
+    digits++;
+  }
+  return digits;
+}
+
+// Fixed Lot must be a positive, step-aligned volume inside the Symbol volume
+// limits. The normalized value is the authoritative persisted representation.
+bool TGKGridNormalizeFixedLot(
+  string symbol,
+  double lot,
+  double &normalized,
+  int &volume_digits)
+{
+  normalized = 0.0;
+  volume_digits = 0;
+
+  if(symbol == "" || !MathIsValidNumber(lot) || lot <= 0.0)
+    return false;
+
+  double min_volume = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MIN);
+  double max_volume = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MAX);
+  double step = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP);
+  if(!MathIsValidNumber(min_volume) ||
+     !MathIsValidNumber(max_volume) ||
+     !MathIsValidNumber(step) ||
+     min_volume <= 0.0 ||
+     step <= 0.0 ||
+     max_volume < min_volume)
+    return false;
+
+  volume_digits = TGKGridVolumeDigits(step);
+  normalized = NormalizeDouble(lot, volume_digits);
+  if(normalized <= 0.0 ||
+     normalized < min_volume - step * 0.0000001 ||
+     normalized > max_volume + step * 0.0000001)
+    return false;
+
+  // The requested Lot must already be at Symbol volume precision; rounding an
+  // arbitrary value into a valid volume is never an implicit conversion.
+  if(MathAbs(lot - normalized) > step * 0.0000001)
+    return false;
+
+  double step_count = normalized / step;
+  if(MathAbs(step_count - MathRound(step_count)) > 0.0000001)
+    return false;
+
+  return true;
+}
+
+// Deterministic migration key derived from the canonical identity plus the
+// source Config Epoch and migration schema version. The projection retains it
+// after Journal rotation, so duplicate/conflict detection survives compaction.
+string TGKGridFixedLotMigrationKey(
+  string instance_id,
+  long magic_number,
+  long source_config_epoch)
+{
+  return StringFormat(
+    "FLM%d_%s_%I64d_%I64d",
+    TGK_GRID_FIXED_LOT_MIGRATION_SCHEMA_VERSION,
+    instance_id,
+    magic_number,
+    source_config_epoch);
+}
+
+// Validate a persisted migration key and recover the epoch at which the
+// migration was created. The source epoch is immutable even when later
+// RESET_COMMITTED records advance the current configuration epoch.
+bool TGKGridParseFixedLotMigrationKey(
+  string migration_key,
+  string instance_id,
+  long magic_number,
+  long &source_config_epoch)
+{
+  source_config_epoch = 0;
+  string prefix = StringFormat(
+    "FLM%d_%s_%I64d_",
+    TGK_GRID_FIXED_LOT_MIGRATION_SCHEMA_VERSION,
+    instance_id,
+    magic_number);
+  if(StringFind(migration_key, prefix) != 0)
+    return false;
+
+  string epoch_text = StringSubstr(migration_key, StringLen(prefix));
+  int length = StringLen(epoch_text);
+  if(length <= 0)
+    return false;
+  for(int index = 0; index < length; index++)
+  {
+    ushort character = StringGetCharacter(epoch_text, index);
+    if(character < '0' || character > '9')
+      return false;
+  }
+
+  long parsed_epoch = StringToInteger(epoch_text);
+  if(parsed_epoch <= 0 ||
+     StringFormat("%I64d", parsed_epoch) != epoch_text ||
+     migration_key != TGKGridFixedLotMigrationKey(
+       instance_id, magic_number, parsed_epoch))
+    return false;
+
+  source_config_epoch = parsed_epoch;
+  return true;
+}
+
 struct STGKGridMappingRequestState
 {
   string request_id;
@@ -84,6 +204,12 @@ struct STGKGridPersistedConfigProjection
   double upper_bound;
   int persisted_level_count;
   long config_epoch;
+  // D-06-04 canonical Fixed Lot. Absence is an explicit state, never a
+  // default Lot value. "fixed_lot_migration_key" is "-" when the Lot came
+  // from a later Initial Bootstrap instead of a legacy migration.
+  bool has_fixed_lot;
+  double fixed_lot;
+  string fixed_lot_migration_key;
 };
 
 enum ENUM_TGK_GRID_MAPPING_RECOVERY_STATUS
@@ -119,6 +245,9 @@ private:
   int m_level_count;
   int m_lower_level_count;
   int m_upper_level_count;
+  bool m_has_fixed_lot;
+  double m_fixed_lot;
+  string m_fixed_lot_migration_key;
   bool m_initialized;
   bool m_failed;
   ENUM_TGK_GRID_MAPPING_RECOVERY_STATUS m_recovery_status;
@@ -1264,6 +1393,8 @@ private:
     ArrayResize(m_deals, 0);
     ArrayResize(m_requests, 0);
 
+    // The committed configuration transition never clears or replaces an
+    // already migrated Fixed Lot projection (D-06-04).
     m_config_epoch = config_epoch;
     m_mode = fields[3];
     m_grid_step = grid_step;
@@ -1433,6 +1564,83 @@ private:
     return false;
   }
 
+  // D-06-04 legacy Fixed Lot migration. It normalizes an already committed
+  // configuration, so it never advances the Config Epoch and never creates a
+  // configuration for a fresh instance. An identical replay is an idempotent
+  // no-op; conflicting evidence fails closed.
+  bool ApplyFixedLotMigration(string payload)
+  {
+    string fields[];
+    if(!SplitPayload(payload, fields, 8))
+      return false;
+
+    if(fields[1] != "FIXED_LOT_MIGRATION")
+      return false;
+
+    long magic = 0;
+    long source_epoch = 0;
+    if(fields[2] != m_instance_id ||
+       fields[3] != m_symbol ||
+       !ParseMagic(fields[4], magic) ||
+       magic != m_magic_number ||
+       !ParsePositiveLong(fields[5], source_epoch) ||
+       !IsToken(fields[6]))
+      return false;
+
+    // The source epoch belongs to the migration event, not necessarily the
+    // current projection epoch: later committed resets may advance the latter.
+    if(m_config_epoch <= 0 || source_epoch > m_config_epoch)
+      return false;
+
+    double lot = 0.0;
+    if(!ParsePositiveDouble(fields[7], lot))
+      return false;
+
+    int volume_digits = 0;
+    double normalized_lot = 0.0;
+    if(!TGKGridNormalizeFixedLot(
+      m_symbol,
+      lot,
+      normalized_lot,
+      volume_digits))
+      return false;
+
+    // The persisted Lot already carries the Symbol volume precision.
+    if(DoubleToString(normalized_lot, volume_digits) != fields[7])
+      return false;
+
+    string migration_key = TGKGridFixedLotMigrationKey(
+      m_instance_id,
+      m_magic_number,
+      source_epoch);
+    if(fields[6] != migration_key)
+      return false;
+
+    // Migration is only safe on a configuration with no owned Position and no
+    // unresolved Entry Request. The Bootstrap proves that from the account
+    // snapshot; the canonical projection is re-checked here as well.
+    if(ArraySize(m_positions) > 0 || HasUnresolvedRequestInternal())
+      return false;
+
+    if(m_has_fixed_lot)
+    {
+      if(m_fixed_lot_migration_key == migration_key &&
+         MathAbs(m_fixed_lot - normalized_lot) <= 0.00000001)
+        return true;
+      return false;
+    }
+
+    // A first migration must originate at the currently committed epoch. Only
+    // an already-projected identical migration may replay from an older epoch.
+    if(source_epoch != m_config_epoch)
+      return false;
+
+    m_has_fixed_lot = true;
+    m_fixed_lot = normalized_lot;
+    m_fixed_lot_migration_key = migration_key;
+    return true;
+  }
+
   bool ApplyRecord(STGKGridMappingJournalRecord &record)
   {
     if(record.sequence != m_last_sequence + 1)
@@ -1455,6 +1663,9 @@ private:
         break;
       case TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE:
         applied = ApplyLifecycleUpdate(record.payload);
+        break;
+      case TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION:
+        applied = ApplyFixedLotMigration(record.payload);
         break;
       default:
         return false;
@@ -1482,6 +1693,9 @@ public:
     m_level_count = 0;
     m_lower_level_count = 0;
     m_upper_level_count = 0;
+    m_has_fixed_lot = false;
+    m_fixed_lot = 0.0;
+    m_fixed_lot_migration_key = "";
     m_initialized = false;
     m_failed = false;
     m_recovery_status = TGK_GRID_MAPPING_STATUS_NORMAL;
@@ -1514,6 +1728,9 @@ public:
     m_level_count = 0;
     m_lower_level_count = 0;
     m_upper_level_count = 0;
+    m_has_fixed_lot = false;
+    m_fixed_lot = 0.0;
+    m_fixed_lot_migration_key = "";
     m_failed = false;
     m_recovery_status = TGK_GRID_MAPPING_STATUS_NORMAL;
     m_restore_failure_injected = false;
@@ -1569,10 +1786,31 @@ public:
        (m_config_epoch == 0 && level_state_count != 0))
       return false;
 
+    // The Fixed Lot projection is always written explicitly, including when it
+    // is absent, so a Snapshot can never be read as an implicit default Lot.
+    int fixed_lot_digits = 0;
+    double fixed_lot_value = 0.0;
+    string fixed_lot_text = "0";
+    string migration_key_text = TGK_GRID_FIXED_LOT_ABSENT_TOKEN;
+    if(m_has_fixed_lot)
+    {
+      if(!TGKGridNormalizeFixedLot(
+        m_symbol,
+        m_fixed_lot,
+        fixed_lot_value,
+        fixed_lot_digits) ||
+         MathAbs(fixed_lot_value - m_fixed_lot) > 0.00000001 ||
+         !IsToken(m_fixed_lot_migration_key))
+        return false;
+
+      fixed_lot_text = DoubleToString(fixed_lot_value, fixed_lot_digits);
+      migration_key_text = m_fixed_lot_migration_key;
+    }
+
     string mode = m_mode == "" ? "-" : m_mode;
     payload = StringFormat(
-      "%s|STATE|%s|%I64d|%s|%I64d|%I64d|%s|%s|%s|%s|%s|%d|%d|%d|%d|%d|%d",
-      TGK_GRID_MAPPING_PAYLOAD_VERSION,
+      "%s|STATE|%s|%I64d|%s|%I64d|%I64d|%s|%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s",
+      TGK_GRID_MAPPING_STATE_PAYLOAD_VERSION,
       m_symbol,
       m_magic_number,
       m_instance_id,
@@ -1588,7 +1826,10 @@ public:
       deal_count,
       position_count,
       level_state_count,
-      (int)TGKGridNormalizeLevelState(m_anchor_state));
+      (int)TGKGridNormalizeLevelState(m_anchor_state),
+      m_has_fixed_lot ? 1 : 0,
+      fixed_lot_text,
+      migration_key_text);
 
     for(int i = 0; i < request_count; i++)
     {
@@ -1705,12 +1946,23 @@ public:
     string fields[];
     int field_count = StringSplit(payload, '|', fields);
     if(field_count < 18 ||
-       fields[0] != TGK_GRID_MAPPING_PAYLOAD_VERSION ||
        fields[1] != "STATE" ||
        fields[2] != m_symbol ||
        !IsSnapshotStringFieldValid(fields[2]) ||
        !IsSnapshotStringFieldValid(fields[4]) ||
        !IsSnapshotStringFieldValid(fields[7]))
+      return false;
+
+    // Legacy STATE v1 carries the 18 original header fields and therefore no
+    // Fixed Lot. STATE v2 appends the presence flag, value and migration key.
+    bool has_fixed_lot_header = false;
+    int header_count = 18;
+    if(fields[0] == TGK_GRID_MAPPING_STATE_PAYLOAD_VERSION)
+    {
+      has_fixed_lot_header = true;
+      header_count = 21;
+    }
+    else if(fields[0] != TGK_GRID_MAPPING_STATE_LEGACY_PAYLOAD_VERSION)
       return false;
 
     long snapshot_magic = 0;
@@ -1760,9 +2012,53 @@ public:
        deal_count_long > TGK_GRID_MAPPING_MAX_DEALS_PER_REQUEST ||
        position_count_long > TGK_GRID_MAPPING_MAX_POSITIONS ||
        level_state_count_long > TGK_GRID_MAPPING_MAX_LEVELS - 1 ||
-       field_count != 18 + request_count_long + deal_count_long +
+       field_count != header_count + request_count_long + deal_count_long +
                       position_count_long + level_state_count_long)
       return false;
+
+    bool snapshot_has_fixed_lot = false;
+    double snapshot_fixed_lot = 0.0;
+    string snapshot_migration_key = TGK_GRID_FIXED_LOT_ABSENT_TOKEN;
+    if(has_fixed_lot_header)
+    {
+      if(!IsBooleanToken(fields[18]))
+        return false;
+
+      snapshot_has_fixed_lot = fields[18] == "1";
+      snapshot_migration_key = fields[20];
+      if(snapshot_has_fixed_lot)
+      {
+        double stored_lot = 0.0;
+        int stored_digits = 0;
+        if(!ParsePositiveDouble(fields[19], stored_lot) ||
+           !TGKGridNormalizeFixedLot(
+             m_symbol,
+             stored_lot,
+             snapshot_fixed_lot,
+             stored_digits) ||
+           DoubleToString(snapshot_fixed_lot, stored_digits) != fields[19] ||
+           !IsToken(snapshot_migration_key))
+          return false;
+
+        // A recorded migration key must belong to this canonical identity and
+        // the persisted source Config Epoch; "-" marks an Initial Bootstrap
+        // origin that has not been implemented yet by WP-06C.
+        if(snapshot_migration_key != TGK_GRID_FIXED_LOT_ABSENT_TOKEN)
+        {
+          long migration_source_epoch = 0;
+          if(!TGKGridParseFixedLotMigrationKey(
+               snapshot_migration_key,
+               m_instance_id,
+               m_magic_number,
+               migration_source_epoch) ||
+             migration_source_epoch > config_epoch)
+            return false;
+        }
+      }
+      else if(fields[19] != "0" ||
+              snapshot_migration_key != TGK_GRID_FIXED_LOT_ABSENT_TOKEN)
+        return false;
+    }
 
     double grid_step = 0.0;
     double lower_bound = 0.0;
@@ -1790,7 +2086,8 @@ public:
     int snapshot_computed_level_count = 0;
     if(config_epoch == 0)
     {
-      if(mode != "" ||
+      if(snapshot_has_fixed_lot ||
+         mode != "" ||
          level_count_long != 0 ||
          request_count_long != 0 ||
          deal_count_long != 0 ||
@@ -1833,7 +2130,7 @@ public:
     int level_state_index = 0;
     int unresolved_count = 0;
 
-    for(int i = 18; i < field_count; i++)
+    for(int i = header_count; i < field_count; i++)
     {
       if(StringLen(fields[i]) < 2)
         return false;
@@ -2146,6 +2443,9 @@ public:
     m_level_count = (int)level_count_long;
     m_lower_level_count = snapshot_lower_level_count;
     m_upper_level_count = snapshot_upper_level_count;
+    m_has_fixed_lot = snapshot_has_fixed_lot;
+    m_fixed_lot = snapshot_fixed_lot;
+    m_fixed_lot_migration_key = snapshot_migration_key;
     m_anchor_state = snapshot_anchor_state;
     m_failed = false;
     m_recovery_status = TGK_GRID_MAPPING_STATUS_NORMAL;
@@ -2349,6 +2649,9 @@ public:
     config.upper_bound = 0.0;
     config.persisted_level_count = 0;
     config.config_epoch = 0;
+    config.has_fixed_lot = false;
+    config.fixed_lot = 0.0;
+    config.fixed_lot_migration_key = TGK_GRID_FIXED_LOT_ABSENT_TOKEN;
 
     if(!IsRuntimeViewHealthy() ||
        !IsToken(m_instance_id) ||
@@ -2385,6 +2688,99 @@ public:
     config.upper_bound = m_upper_bound;
     config.persisted_level_count = m_level_count;
     config.config_epoch = m_config_epoch;
+    if(m_has_fixed_lot)
+    {
+      int volume_digits = 0;
+      double normalized_lot = 0.0;
+      if(!TGKGridNormalizeFixedLot(
+        m_symbol,
+        m_fixed_lot,
+        normalized_lot,
+        volume_digits) ||
+         !IsToken(m_fixed_lot_migration_key))
+        return false;
+
+      config.has_fixed_lot = true;
+      config.fixed_lot = normalized_lot;
+      config.fixed_lot_migration_key = m_fixed_lot_migration_key;
+    }
+    return true;
+  }
+
+  // D-06-04 migration payload builder. The Caller must append and flush this
+  // exact payload, then apply it with ApplyCommittedRecord(), so the durable
+  // record always precedes in-memory publication. A fresh instance has no
+  // committed configuration, so it can never be migrated here: WP-06C's
+  // Initial Bootstrap owns that case.
+  bool BuildFixedLotMigrationPayload(double fixed_lot, string &payload)
+  {
+    payload = "";
+    long source_epoch = m_config_epoch;
+
+    if(!IsRuntimeViewHealthy() ||
+       source_epoch <= 0 ||
+       m_has_fixed_lot ||
+       ArraySize(m_positions) > 0 ||
+       HasUnresolvedRequestInternal())
+      return false;
+
+    int volume_digits = 0;
+    double normalized_lot = 0.0;
+    if(!TGKGridNormalizeFixedLot(
+      m_symbol,
+      fixed_lot,
+      normalized_lot,
+      volume_digits))
+      return false;
+
+    string migration_key = TGKGridFixedLotMigrationKey(
+      m_instance_id,
+      m_magic_number,
+      source_epoch);
+
+    payload = StringFormat(
+      "%s|FIXED_LOT_MIGRATION|%s|%s|%I64d|%I64d|%s|%s",
+      TGK_GRID_MAPPING_PAYLOAD_VERSION,
+      m_instance_id,
+      m_symbol,
+      m_magic_number,
+      source_epoch,
+      migration_key,
+      DoubleToString(normalized_lot, volume_digits));
+    return true;
+  }
+
+  // Typed read-only projection of the canonical Fixed Lot. "has_fixed_lot"
+  // reports explicit absence, while a false return reports an unhealthy
+  // Reducer.
+  bool TryGetFixedLot(
+    bool &has_fixed_lot,
+    double &fixed_lot,
+    string &migration_key)
+  {
+    has_fixed_lot = false;
+    fixed_lot = 0.0;
+    migration_key = TGK_GRID_FIXED_LOT_ABSENT_TOKEN;
+
+    if(!IsRuntimeViewHealthy())
+      return false;
+
+    if(!m_has_fixed_lot)
+      return true;
+
+    int volume_digits = 0;
+    double normalized_lot = 0.0;
+    if(!TGKGridNormalizeFixedLot(
+      m_symbol,
+      m_fixed_lot,
+      normalized_lot,
+      volume_digits) ||
+       !IsToken(m_fixed_lot_migration_key))
+      return false;
+
+    has_fixed_lot = true;
+    fixed_lot = normalized_lot;
+    migration_key = m_fixed_lot_migration_key;
     return true;
   }
 

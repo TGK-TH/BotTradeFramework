@@ -1,6 +1,10 @@
 #ifndef BOTTRADE_GRID_ENTRY_MAPPING_STORAGE_MQH
 #define BOTTRADE_GRID_ENTRY_MAPPING_STORAGE_MQH
-#define TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION 1
+// D-06-04: the outer Journal record schema advanced from 1 to 2 so the
+// older envelope stays readable while schema 2 may carry the dedicated
+// Fixed Lot migration record. Record type values 1-5 are unchanged.
+#define TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION 2
+#define TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION 1
 
 enum ENUM_TGK_GRID_MAPPING_RECORD_TYPE
 {
@@ -8,7 +12,8 @@ enum ENUM_TGK_GRID_MAPPING_RECORD_TYPE
   TGK_GRID_MAPPING_RECORD_EXECUTION_RESULT,
   TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
   TGK_GRID_MAPPING_RECORD_POSITION_MAPPING,
-  TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE
+  TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
+  TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION = 6
 };
 
 struct STGKGridMappingJournalRecord
@@ -149,16 +154,27 @@ private:
     if(count != 6 || fields[0] != "TGKJ")
       return false;
 
-    if(StringToInteger(fields[1]) != TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION)
+    // Readers accept both the legacy schema 1 envelope and schema 2.
+    long schema_version = StringToInteger(fields[1]);
+    if((schema_version != TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION &&
+        schema_version != TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION) ||
+       StringFormat("%d", (int)schema_version) != fields[1])
       return false;
 
     long sequence = StringToInteger(fields[2]);
     if(sequence <= 0 || sequence != expected_sequence)
       return false;
 
+    // Only the current schema may carry the Fixed Lot migration record, so a
+    // legacy envelope can never smuggle a schema-2 record.
+    int max_record_type = schema_version ==
+                            TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION
+                          ? (int)TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE
+                          : (int)TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION;
+
     int type = (int)StringToInteger(fields[3]);
     if(type < TGK_GRID_MAPPING_RECORD_ENTRY_INTENT ||
-       type > TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE)
+       type > max_record_type)
       return false;
 
     string body = StringSubstr(line, 0, StringLen(line) -
@@ -493,7 +509,7 @@ public:
   {
     if(!m_initialized ||
        record_type < TGK_GRID_MAPPING_RECORD_ENTRY_INTENT ||
-       record_type > TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE)
+       record_type > TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION)
       return false;
 
     if(!TrimIncompleteTail())
