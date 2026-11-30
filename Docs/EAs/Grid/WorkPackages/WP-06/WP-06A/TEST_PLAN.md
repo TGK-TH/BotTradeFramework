@@ -1,6 +1,6 @@
 # WP-06A — Test Plan
 
-สถานะ: CTO Design — approved contract; no implementation authorization
+สถานะ: CTO Design — finalized; implementation NOT authorized
 
 ## Preconditions
 - D-06-04 canonical configuration authority and Fixed Lot migration contract approved.

@@ -1,6 +1,6 @@
 # WP-06B — Focused Test Plan
 
-สถานะ: CTO Design — revised minimal Grid V1 scope; implementation NOT authorized
+สถานะ: CTO Design — finalized minimal Grid V1 test plan; implementation NOT authorized
 
 ## Test Principles
 - ทดสอบเฉพาะ failure/success paths ที่จำเป็นต่อความถูกต้องของ Grid V1
@@ -15,7 +15,7 @@
 | B-01 | Valid Entry Deal; DEAL_ORDER ตรงกับ persisted Order Ticket | บันทึก Deal Association ถูก Request เพียงหนึ่งครั้ง |
 | B-02 | Partial Deals หลายรายการจาก Order เดียวกันและ Position Identifier เดียว | ทุก Deal ถูกเก็บ; aggregate volume ไม่เกิน Requested Volume; คำนวณ volume-weighted fill price ได้ถูกต้อง |
 | B-03 | Deal Ticket เดิมถูกพบซ้ำ | Evidence เหมือนเดิมเป็น no-op; หาก field ใดต่างกันต้อง Recovery Error และไม่ double-count |
-| B-04 | Callback ถูกพลาดหรือ pending queue overflow | มี recovery-needed signal และ bounded History scan หา Deals ด้วย exact Order Ticket ได้ |
+| B-04 | Callback ถูกพลาดหรือ pending queue overflow | queue capacity 128 ทำให้เกิด recovery-needed signal; exact-order History fallback ประมวลผลไม่เกิน 32 records/cycle และไม่เกิน 256 records/window; หากเกิน cap ต้อง fail closed ไม่ truncate evidence |
 | B-05 | History Order/Deal selection หรือ required property read ล้มเหลว/ไม่ครบ | ห้ามสรุปว่าไม่มี Fill; Request unresolved และ Entry Gate ปิด |
 | B-06 | Deal ไม่ตรง Symbol/Magic/direction/entry type หรือมี invalid Ticket/Position ID/Volume/Price | ไม่สร้าง Association; fail closed ตามประเภทความผิดปกติ |
 | B-07 | Order เดียวให้หลาย Position Identifiers หรือ aggregate volume เกิน Request | Recovery Error; ห้าม Mapping/ACTIVE ภายใต้ contract ปัจจุบัน |

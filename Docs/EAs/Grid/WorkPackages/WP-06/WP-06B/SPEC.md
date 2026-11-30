@@ -1,6 +1,6 @@
 # WP-06B — Trade Event Intake & Entry Deal Correlation
 
-สถานะ: CTO Design — revised minimal Grid V1 scope; implementation NOT authorized
+สถานะ: CTO Design — finalized minimal Grid V1 contract; implementation NOT authorized
 
 ## Objective
 เชื่อม Entry Request ที่บันทึกถาวรแล้วกับ Entry Deal จริงของ MT5 ด้วย Order Ticket ที่ตรงกันทุกประการ ก่อนส่งหลักฐานให้ WP-05C ตรวจสอบ Position และทำ Mapping
@@ -45,7 +45,9 @@ Reducer ต้องเปรียบเทียบ evidence ทั้งช�
 
 ## Bounded History Recovery
 - ใช้ exact persisted Order Ticket เลือก History Order และสแกนเฉพาะ bounded time interval ที่ครอบคลุม Order setup ถึงเวลาปัจจุบัน โดย filter ทุก Deal ด้วย exact DEAL_ORDER
-- กำหนด interval, queue capacity, retry count และ work-per-cycle เป็น constants ที่มีเหตุผลและทดสอบได้; ห้าม full-history scan ทุก tick
+- Fixed implementation constants: queue capacity 128 Deal Tickets; maximum 32 Deal records processed per serialized cycle; maximum 256 Deal records in one bounded recovery window; maximum 3 History/property-read attempts across separate processing cycles; unresolved Order older than 24 hours enters Recovery Error and requires explicit recovery. Keep the exact persisted Order Ticket filter even within this bounded window.
+- Recovery window starts 60 seconds before the persisted Order setup time and ends at current server time, but never exceeds the 24-hour age limit. If the selected History window contains more than 256 Deal records, do not truncate and continue as if complete; fail closed with a bounded-work diagnostic.
+- Queue overflow sets a dirty/recovery-needed flag; bounded exact-order History recovery is then mandatory. Do not run a full History scan every tick.
 - Queue overflow ต้องแสดง recovery-needed state อย่างชัดเจน ไม่ใช่ทิ้ง event เงียบ ๆ
 - History Order/selection/property read ที่ไม่สำเร็จหรือผลลัพธ์ไม่สมบูรณ์ ไม่ใช่หลักฐานว่าไม่มี Fill; คง Request unresolved และ Entry Gate ปิด เมื่อ retry limit หมดให้เข้า Recovery Error
 - หลัง persist exact-order Deals ครบแล้ว จึง acquire complete/stable Position Snapshot และเรียก WP-05C

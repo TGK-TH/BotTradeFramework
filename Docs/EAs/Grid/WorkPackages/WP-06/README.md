@@ -1,73 +1,78 @@
 # WP-06 — Grid V1 Production EA / Strategy Tester Integration
 
 อัปเดต: 2026-11-30
-สถานะ: CTO Design & Planning — ยังไม่อนุมัติ Implementation
+สถานะ: CTO Design Set — WP-06A ถึง WP-06E finalized at design level; implementation NOT authorized
 
 ## เป้าหมาย
-เชื่อม Grid components ที่ผ่าน Unit/Component Tests แล้วให้เป็น Production Grid V1 EA ซึ่งทำงานได้จริงและตรวจสอบได้ใน MT5 Strategy Tester โดยคง Current Contract หนึ่ง Entry Request ต่อหนึ่ง Position Identifier สำหรับ execution configuration ที่พิสูจน์แล้วว่าปลอดภัย
+เชื่อม Grid components ที่ผ่าน Unit/Component Tests ให้เป็น Production Grid V1 EA และพิสูจน์ functional lifecycle ใน MT5 Strategy Tester ภายใต้ Hedging configuration ที่ระบุชัดเจน
 
-## ลำดับ Milestone
+## Dependency / Implementation Order
 1. WP-06A — Production EA Bootstrap & Recovery Gate
 2. WP-06B — Trade Event Intake & Entry Deal Correlation
 3. WP-06C — Initial Anchor & Grid Entry Runtime
 4. WP-06D — Position Management, TP & Configuration Reset
 5. WP-06E — Strategy Tester End-to-End Readiness
 
-WP-06A ถึง WP-06E เป็น Dependency chain ตามลำดับ แต่ Design/Planning ของหลาย WP ทำคู่ขนานได้ตาม workflow. Implementation / User Verification / CTO Review ทำทีละ WP เท่านั้น.
+Design/Planning ทำคู่ขนานได้ แต่ Implementation, User Verification และ CTO Review ทำทีละ WP ตามลำดับ dependency เท่านั้น
+
+## Work Package Boundaries
+- WP-06A: Production EA shell, canonical-first recovery, Fixed Lot migration, Lifecycle mirror validation, stable Position reconciliation and gate release. No Entry/TP/close/reset request.
+- WP-06B: bounded event intake, exact persisted Order→Deal correlation, versioned/idempotent Deal Association, partial Deals for one Position Identifier, bounded History fallback. No mapping in callback, close-reason classification or multi-Identifier support.
+- WP-06C: typed Initial Entry Intent, atomic Initial Bootstrap, actual fill-derived Anchor, normal Candidate→Resolver→Policy→Adapter runtime, one unresolved Request at a time.
+- WP-06D: broker-side per-Position TP, protection retry/error, reason-free close/retouch behavior, safe close/reconcile/reset sequencing. CTO defaults are max 3 TP/reset-close attempts (one per serialized cycle), persisted in Lifecycle orchestration metadata; PO must accept/revise these limits before WP-06D implementation.
+- WP-06E: focused integrated Strategy Tester scenarios and reproducibility package. No profitability, optimization, Demo/Live or True Restart claim.
 
 ## Current Source Findings
-- Grid components exist for Identity, Lifecycle, Runtime Orchestration, Level Engine/Coordinator, Entry Policy/Resolver/Adapter/Pipeline, Mapping Reducer/Snapshot Storage, Runtime Restoration, and Open Positions Reconciliation.
-- No production Grid V1 EA shell or production Grid EA event loop exists under `Experts/TGK`.
-- No `OnTradeTransaction` handler or production deal-history correlation bridge was found in current EA sources.
-- WP-05C consumes durable Deal Association evidence when validating unresolved Entry evidence; it does not itself discover Entry Deals or create those Deal Association records.
-- `CTGKGridLevelRuntimeCoordinator::UpdatePrice()` selects a candidate; `Reconcile()` accepts Position/Close facts and updates candidate state; `CTGKGridEntryExecutionPipeline` connects Candidate → Resolver/Policy/Adapter.
-- Initial Anchor has a distinct bootstrap requirement: the first fill establishes Anchor price, after which Engine/Coordinator geometry and canonical persisted configuration can be built.
-- Existing `CTGKGridOrderExecutionAdapter` is currently a close/reset adapter, not a general TP management subsystem.
-- Current Strategy Tester execution model and its exact Order/Deal/Position evidence must be verified; do not assume one Position per Entry Request without testing.
+- Reusable components exist for Identity, Lifecycle, Runtime Orchestration, Level Engine/Coordinator, Entry Policy/Resolver/Adapter/Pipeline, Mapping Reducer/Snapshot Storage, Runtime Restoration and Open Positions Reconciliation.
+- No Production Grid V1 EA shell/event loop or production OnTradeTransaction correlation bridge exists under `Experts/TGK`.
+- WP-05C consumes durable Deal Association evidence; it does not discover Entry Deals or create Deal Associations.
+- Coordinator UpdatePrice selects candidate; Reconcile consumes Position/Close facts. Entry Pipeline is Candidate → Resolver/Policy/Adapter.
+- Initial Anchor requires a pre-configuration Intent and a single atomic canonical Bootstrap commit.
+- Existing `CTGKGridOrderExecutionAdapter` is a reset/close adapter, not a general TP manager; TP management needs a separately scoped Position modification port/manager.
+- Canonical Mapping Reducer Snapshot/Journal is the trading configuration/geometry authority; Lifecycle persists orchestration/reset metadata only.
 
-## Design Boundaries
-- Chart Symbol only; no user Symbol input.
-- Inputs: Upper Bound, Lower Bound, BUY/SELL Grid Mode, Grid Step, Fixed Lot. Identity/Magic are system-managed.
-- Initial Entry only while executable-side price is within Bounds.
-- Initial Anchor = actual fill price, never request price or estimated price.
+## Approved Product Contracts
+### Inputs and boundaries
+- Chart Symbol only; Inputs: Upper/Lower Bounds, Mode, Grid Step, Fixed Lot. Identity/Magic are system-managed.
+- Initial Entry only when executable-side quote is inside inclusive Bounds.
+- Initial Anchor = actual Deal fill (volume-weighted if partial Deals share one Position Identifier).
 - Outside Bounds blocks new entries only; existing Position management continues.
-- One Candidate per price check; existing BUY/SELL candidate selection and hard-bound behavior remain unchanged.
-- Accepted CTrade result is not a fill. No Position Mapping / ACTIVE transition without durable Deal Association + authoritative Position evidence.
-- Foreign/Manual/other-instance positions must never be adopted or modified.
-- Unit tests must not send Trade Requests. Strategy Tester trade tests require explicit Product Owner authorization and dedicated test configuration.
-- No Demo/Live execution in this milestone.
-- No multi-Position-per-Request architecture unless Strategy Tester evidence demonstrates the current contract is unsafe or insufficient. If encountered, stop and raise a design decision.
+- Current mapping contract: one Entry Request : one Position Identifier. Multiple identifiers or overfill => fail closed.
+- No foreign/manual/other-instance adoption or modification.
 
-## TP Contract (previously approved by Product Owner)
-- TP is per Position, not Basket TP.
-- BUY TP = that Position's actual Entry Fill Price + 1 × GridStep.
-- SELL TP = that Position's actual Entry Fill Price − 1 × GridStep.
-- TP is broker-side / Position-level and applies to Anchor and normal Grid Positions.
-- After TP, re-entry waits until price retouches/crosses the original Entry Level; do not reopen immediately.
-- Existing Positions retain their already-set TP if GridStep input changes; new Positions use the new Step. The approved GridStep reset still closes old Positions before rebuilding.
-- WP-05A.2 Full Close remains reason-free. TP recycle behavior must be achieved through the Level/quote state contract, not Closing Deal History or TP/Non-TP classification. WP-06D must verify this equivalence.
+### TP (D-06-01)
+- TP per Position, not Basket TP.
+- BUY TP = actual fill + 1 × entry-time GridStep; SELL TP = actual fill − 1 × entry-time GridStep.
+- Applies to Anchor and normal Positions.
+- Existing TP remains unchanged when GridStep input changes; new Positions use new Step.
+- After TP, no re-entry until original Entry Level is retouched/crossed. WP-06D must prove this with reason-free Full Close state; never classify closing reason.
 
-## CTO Design Review Findings (2026-11-27)
+### Persistence / Events
+- Canonical Reducer Snapshot/Journal owns trading config incl. Fixed Lot, geometry, Config Epoch, Deal Associations and Position Mappings.
+- Lifecycle persistence owns orchestration/reset metadata; legacy duplicate fields are mirrors and mismatch fails closed.
+- OnTradeTransaction only enqueues/marks dirty. Serialized processing correlates by exact DEAL_ORDER == persisted Order Ticket.
+- Deal Association is durable before WP-05C consumes complete/stable Position snapshot.
+- Identical duplicate Deal evidence is no-op; conflicting duplicate, incomplete evidence, multi-Identifier or overfill => Recovery Error.
+- Initial Entry is a typed pre-config request; one atomic Initial Bootstrap commits config, actual Anchor, geometry, mapping and ACTIVE.
 
-Product Owner approved D-06-03 (typed Initial Entry Intent + atomic Initial Bootstrap schema amendment) and D-06-04 (canonical Reducer configuration authority + Fixed Lot persistence/migration) on 2026-11-27. These are design approvals only; implementation remains unauthorized.
-- WP-06B minimal design: short OnTradeTransaction enqueue; serialized exact DEAL_ORDER-to-persisted-Order correlation; versioned/idempotent Deal evidence; bounded exact-order History fallback; durable Deal Association before WP-05C. Partial Deals are supported only for one Position Identifier and within requested volume. See the revised WP-06B SPEC/TEST_PLAN (9 focused tests). D-06-02 Probe is CLOSED; its observed BUY/single-Deal evidence does not prove SELL, partial fills or True Restart.
-- WP-06C requires a distinct Initial Entry Intent and one atomic Initial Bootstrap journal commit. The current normal Entry Pipeline cannot start a fresh Grid because it requires an existing Config Epoch/geometry. This requires a scoped Reducer/Journal schema amendment.
-- WP-06A recommended authority split: canonical Mapping Reducer Snapshot/Journal owns trading configuration and geometry; extend it to persist Fixed Lot. Lifecycle Persistence owns orchestration/reset metadata; duplicated legacy values are mirrors and must match or fail closed.
-- These are CTO design recommendations, not implementation authorization. See WP-06_DECISIONS.md and each child SPEC for details and required approvals.
-
-## Work Package Index
+## Work Package Documents
 - [WP-06A SPEC](WP-06A/SPEC.md) · [TEST_PLAN](WP-06A/TEST_PLAN.md)
 - [WP-06B SPEC](WP-06B/SPEC.md) · [TEST_PLAN](WP-06B/TEST_PLAN.md)
 - [WP-06C SPEC](WP-06C/SPEC.md) · [TEST_PLAN](WP-06C/TEST_PLAN.md)
 - [WP-06D SPEC](WP-06D/SPEC.md) · [TEST_PLAN](WP-06D/TEST_PLAN.md)
 - [WP-06E SPEC](WP-06E/SPEC.md) · [TEST_PLAN](WP-06E/TEST_PLAN.md)
 
-## D-06-02 Minimal Strategy Tester Probe — CLOSED
-Product Owner accepted D-06-02 on 2026-11-28 after R-03 runtime evidence and CTO review. The minimal BUY path passed for one Tester request: persisted request/order evidence, exact History Deal set, Position Identifier correlation, callback capture, and same-run recovery. See [Probe SPEC](D-06-02_PROBE/SPEC.md), [TEST_PLAN](D-06-02_PROBE/TEST_PLAN.md), [IMPLEMENTATION_REPORT](D-06-02_PROBE/IMPLEMENTATION_REPORT.md), and [Trello card #24](https://trello.com/c/7S8Pw7nE/24-d-06-02-minimal-strategy-tester-probe).
+## Separate Research / Deferred Work
+- D-06-02 Minimal Strategy Tester Probe is CLOSED based on R-03. It observed one BUY request/one Deal, exact Order/Deal History correlation, Position Identifier and same-run recovery. It does not prove SELL, partial fills, true terminal restart or crash durability. [Probe report](D-06-02_PROBE/IMPLEMENTATION_REPORT.md) and [Trello #24](https://trello.com/c/7S8Pw7nE/24-d-06-02-minimal-strategy-tester-probe).
+- D-06-06 True EA/Terminal Restart Recovery Proof is separate research, not a WP-06 implementation prerequisite or WP-06E acceptance claim. Genuine restart requires a new terminal process and same data folder; same-run recovery/reinitialization is not proof. [Trello #25](https://trello.com/c/2ga9zY56/25-d-06-06-true-ea-terminal-restart-recovery-proof).
+- Multi-Position-per-Request architecture remains deferred until after Strategy Tester validation and before broker Demo: [Trello #16](https://trello.com/c/Q9l3YpRF/16-arch-support-multiple-positions-per-grid-level-entry-request).
 
-**Limitations retained:** `TRUE_RESTART_RECOVERY=NOT_TESTED`; same-run recovery is not a true EA/Terminal restart. R-03 exercised BUY only and one Deal; it does not prove SELL symmetry or partial-fill/multi-Deal behavior. `FileFlush()` invocation does not prove OS/hardware crash durability. These gaps are not silently treated as PASS.
-
-True EA/Terminal Restart Recovery is tracked separately by [D-06-06 — Trello card #25](https://trello.com/c/2ga9zY56/25-d-06-06-true-ea-terminal-restart-recovery-proof). D-06-06 is currently design/planning only; implementation and any Trade Request remain unauthorized. Keep its validation focused on the minimum essential restart and process-crash recovery evidence needed for Grid V1. Strategy Tester same-run recovery must not be used as a substitute for a genuine terminal process restart.
+## Safety / Workflow
+- This is design finalization only. No Production Source implementation is authorized.
+- Before each implementation: fresh no-trade Grid Regression PASS + explicit Product Owner authorization + user-selected Implementer.
+- Unit Tests never send Trade Requests. Strategy Tester trading scenarios require separate explicit Product Owner approval.
+- No Demo/Live requests, no commit/push without explicit approval.
+- User runs MetaEditor/MT5 Compile and Runtime; never claim PASS without user evidence.
 
 ## Completion Rule
-Each WP requires approved SPEC/TEST_PLAN, a fresh pre-change no-trade Grid Regression baseline, explicit Product Owner implementation authorization, Implementer report, user MetaEditor/MT5 verification, CTO review, and documentation consistency checks. Completion of WP-06E means the EA is ready for the agreed Strategy Tester validation milestone; it does not mean profitable or Demo-ready.
+WP-06E completes functional Strategy Tester readiness and hands off to a separate validation/data-collection milestone. It does not establish profitability, Demo readiness or True Terminal Restart resilience.

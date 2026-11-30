@@ -1,49 +1,45 @@
-# WP-06E — Test Plan
+# WP-06E — Focused Strategy Tester Test Plan
 
-สถานะ: Draft — requires separate Product Owner authorization for Strategy Tester Trade Requests
+สถานะ: CTO Design — finalized; simulated Trade Requests require separate Product Owner approval
 
 ## Preconditions
-- WP-06A/B/C/D formally complete.
-- Fresh full no-trade regression PASS.
+- WP-06A/B/C/D formally complete and CTO-reviewed.
+- Fresh full no-trade Grid Regression PASS.
 - Production EA compile PASS.
-- Product Owner approves Tester account mode, Symbol, period, model, inputs, deposit/leverage and test scenario.
-- Tester is isolated from other EAs and no real account is used.
+- Dedicated isolated Strategy Tester profile; no real account and no other EA.
+- Product Owner approves exact Hedging mode, Symbol, date range, tick model, execution/filling mode, deposit/leverage and Inputs before each test batch.
 
-## Functional Matrix
+## Mandatory Tester Scenarios
 | ID | Scenario | Expected |
 |---|---|---|
-| E-01 | Fresh BUY Grid, price initially outside Bounds | Wait; no request until inside |
-| E-02 | Fresh SELL Grid, price inside Bounds | One initial entry; actual fill becomes Anchor |
-| E-03 | Initial fill correlation | Exact Order/Deal/Position evidence; durable Anchor mapping |
-| E-04 | BUY level activation/retrace | Expected candidate and one entry |
-| E-05 | SELL level activation/retrace | Expected candidate and one entry |
-| E-06 | Multi-level gap/cross | At most one candidate with correct priority |
-| E-07 | Entry request pending/duplicate ticks | No duplicate request |
-| E-08 | Partial Deals for one Position Identifier | Correct aggregate association |
-| E-09 | Multiple Position Identifiers for one Request | Fail closed; no guessed mapping |
-| E-10 | TP/close and re-entry | Matches approved D-06-01 and reason-free close contract |
-| E-11 | Bounds crossed while Position open | No new entry outside; management continues |
-| E-12 | Mode reset | Close → stable reconcile → apply new mode → wait for new Anchor |
-| E-13 | GridStep reset | Close → stable reconcile → rebuild same Anchor per approved contract |
-| E-14 | Foreign position exists | Remains untouched |
-| E-15 | Tester-supported state restore only (if available) | Durable state restored; gate closed until stable reconcile; not accepted as proof of true Terminal Process Restart |
-| E-16 | Storage/event/history failure injection where feasible | No unsafe new entry; clear Recovery Required |
-| E-17 | Repeat identical configuration | Reproducible report and trade records |
+| E-01 | Fresh BUY initial entry inside Bounds | One request; exact Deal/Position correlation; actual fill becomes Anchor |
+| E-02 | Fresh SELL initial entry inside Bounds | Same contract for SELL; no direction asymmetry |
+| E-03 | One normal Grid candidate per direction | Correct BUY-lowest / SELL-highest candidate; no duplicate request; mapping only after durable Deal + stable Position evidence |
+| E-04 | Bounds and existing Position management | Outside Bounds blocks new entries only; existing TP/management remains active |
+| E-05 | Per-Position TP and retouch re-entry | BUY/SELL Anchor and normal Position TP uses actual fill ± one Step; no re-entry before original Entry Level retouch/cross |
+| E-06 | Mode and GridStep reset | Mode: close → stable flat proof → new Mode → wait new Anchor. Step: close → flat proof → new Step geometry with same Anchor |
+| E-07 | Foreign Position isolation | Foreign Symbol/Magic Position remains untouched |
+| E-08 | Unsupported/missing/conflicting evidence | Gate remains closed; no guessed mapping or additional request; preserve logs/evidence |
 
-## Restart Evidence Boundary
-D-06-02 same-run recovery is already accepted for its limited Probe scope. It is not a terminal restart. A genuine EA/Terminal restart proof is tracked separately in D-06-06 and is not a prerequisite that Strategy Tester can claim to satisfy through same-run recovery. Do not expand WP-06E into a second restart-proof project.
+## Test Execution Notes
+- Run scenarios in a fresh isolated Tester run where state independence is required. Record each run's inputs and report.
+- For E-08 use a deterministic fake-port test if Tester cannot safely inject the condition; do not corrupt real account/tester state to manufacture failure.
+- Confirm the selected Tester run's Account Margin Mode and actual Order Filling Type in logs/evidence.
+- Observe Request → Order → all exact-order Deals → Position Identifier → durable Association → stable Snapshot → Mapping/ACTIVE.
+- If multiple Position Identifiers arise from one Request, stop that scenario immediately and record the run as contract failure; do not continue the Grid.
 
-## Reproducibility Record
-- EA source revision / version.
-- MT5 build and Tester mode.
-- Hedging setting and Symbol contract.
-- Timeframe, date range, tick model.
-- Inputs including Bounds, Mode, Step, Lot.
-- Initial deposit, currency, leverage, spread, commission, swap.
-- Tester report, deal/order/position export, Experts log, diagnostics.
-- Known limitations and any non-default settings.
+## Reproducibility Package
+- Source revision/hash and EA build/version
+- MT5 terminal/tester build
+- Hedging account mode and actual order filling type
+- Symbol contract: digits, tick size, volume min/max/step
+- Timeframe, date range, tick model, spread
+- Inputs: Bounds, Mode, GridStep, FixedLot
+- Initial deposit/currency/leverage, commission and swap assumptions
+- Tester report, Experts log, deal/order/position exports and EA diagnostics
+- Deviations, failures, known limitations and Product Owner acceptance
 
 ## Safety
-- This is a real Strategy Tester execution test that sends simulated trade requests; it is not a Unit Test.
-- No Demo/Live account. No real broker orders.
-- If test data shows unsupported multiple Position Identifiers per request, stop the run and preserve evidence; do not bypass Fail Closed.
+- Strategy Tester runs send simulated trade requests; they are not Unit Tests.
+- No Demo/Live account, no real broker requests, no unapproved test.
+- No optimization or profitability claims in WP-06E.

@@ -1,38 +1,46 @@
 # WP-06E — Strategy Tester End-to-End Readiness
 
-สถานะ: CTO Design Draft — implementation not authorized
+สถานะ: CTO Design — finalized acceptance boundary; implementation NOT authorized
 
 ## Objective
-Prove the integrated Production Grid V1 EA can execute the approved functional lifecycle in MT5 Strategy Tester under a documented Hedging configuration and emit reproducible trade-level evidence.
+Prove the integrated Production Grid V1 EA runs the agreed functional Grid V1 lifecycle in MT5 Strategy Tester under a documented Hedging configuration and emits reproducible trade-level evidence. This is functional readiness, not profitability or Demo readiness.
 
 ## Scope
-- Compile and run the Production Grid V1 EA in MT5 Strategy Tester.
-- Define supported account mode, symbol, timeframe, date range, tick model, execution settings, spread/commission/swap/deposit/leverage assumptions.
-- Capture transaction/deal/position lifecycle telemetry and compare it with durable Reducer/Coordinator state.
-- Validate initial Anchor, BUY/SELL, Bounds, activation/retrace, one-candidate selection, entry correlation, mapping, TP/close, re-entry, Mode/Step reset, foreign-position isolation, and restart/recovery scenarios where the Tester supports them.
-- Validate one Request : one Position Identifier contract under the chosen Tester execution configuration; fail closed and stop if multiple identifiers appear for one Request.
-- Record known limitations versus real broker Demo execution.
-- Prepare handoff to the separate Strategy Tester Validation milestone; do not optimize strategy parameters in this WP.
+- Compile and run the Production Grid V1 EA in Strategy Tester.
+- Fix and record supported account mode, Symbol contract, timeframe, date range, tick model, execution/filling mode, spread/commission/swap/deposit/leverage and all Inputs.
+- Capture Request/Order/Deal/Position/Level lifecycle telemetry and compare it with durable Reducer/Coordinator state.
+- Verify BUY and SELL initial entry, actual Anchor, one normal Grid entry, Bounds behavior, TP/close/re-entry, Mode/Step reset, foreign-position isolation and fail-closed behavior.
+- Verify one Entry Request : one Position Identifier for the exact selected Tester configuration. Multiple Identifiers => stop scenario, preserve evidence, Recovery Error; do not continue or auto-adopt.
+- Produce a reproducibility package and explicit limitations versus broker Demo.
 
-## D-06-02 Dependency Evidence
-D-06-02 Minimal Strategy Tester Probe is CLOSED / Product Owner accepted (2026-11-28). Its R-03 run validates one BUY request, exact Deal-set recovery, Position Identifier correlation, callbacks, and same-run recovery only. It does not establish true EA/Terminal restart recovery, SELL symmetry, partial-fill/multi-Deal behavior, or crash/power-loss durability. True EA/Terminal restart is tracked separately in D-06-06 and must not be inferred from Strategy Tester same-run recovery.
+## Explicit Test Boundary
+- WP-06E verifies integrated happy paths and critical safety boundaries, not every unit-level permutation already covered by WP-06A/B/C/D.
+- Partial Deal aggregation, duplicate/conflicting events, queue overflow, corrupt persistence and retry edge cases are primarily fake-port/no-trade tests in child WPs. Only run a Tester scenario for them when naturally reproducible and separately authorized.
+- D-06-02 R-03 proves one observed BUY/single-Deal path and same-run recovery only. It does not prove SELL, partial fills, true restart or crash durability.
+- True EA/Terminal process restart is not a WP-06E claim. D-06-06 is a separate optional research/validation card; Strategy Tester same-run recovery or EA reinitialization must never be labelled True Restart.
+- No parameter optimization or profitability claim.
 
 ## Out of Scope
-- Profitability claims or parameter optimization.
-- Multi-Position Architecture implementation.
-- Broker Demo/Live testing.
-- Unapproved trade scenarios outside the agreed Tester matrix.
+- Multi-Position Architecture implementation
+- Broker Demo/Live testing
+- True Terminal Restart/power-loss proof
+- Unapproved trade scenarios
 
 ## Dependencies
-- WP-06A through WP-06D accepted, including TP contract decision.
-- User explicitly authorizes the Strategy Tester trading test scenario and approves symbol/date range/inputs.
-- Dedicated Tester profile/config and safety boundaries prepared.
+- WP-06A/B/C/D implementation, user verification and CTO review accepted
+- Fresh full no-trade Grid Regression PASS
+- Production EA compile PASS
+- Product Owner separately approves exact Tester profile, account mode, Symbol, dates, model, Inputs and simulated trade scenarios
+- Dedicated isolated Tester profile; no real account
 
 ## Acceptance Criteria
 - Production EA compiles with 0 errors / 0 warnings.
-- All agreed functional Tester scenarios pass or have documented Product Owner-accepted limitations.
-- Trade-level records agree with expected Request/Order/Deal/Position/Level state.
-- No duplicate request, foreign-position mutation, premature ACTIVE, or silent orphan adoption.
-- Tester settings and reports are reproducible from saved source revision and configuration.
-- Known differences from live broker execution are documented.
-- Product Owner accepts the readiness evidence; CTO formal review APPROVED.
+- All mandatory scenarios in TEST_PLAN pass, or an explicitly accepted limitation is recorded with evidence.
+- Actual Request/Order/Deal/Position/Level records agree with durable Reducer/Coordinator state.
+- No duplicate request, premature ACTIVE, foreign-position mutation, silent orphan adoption or unsafe continuation after conflicting evidence.
+- One Request : one Position Identifier is observed for the declared supported configuration; otherwise current contract is not accepted and architecture review is required.
+- Reproducibility package contains source revision, MT5 build, Tester configuration, Inputs, reports, logs and evidence exports.
+- Product Owner accepts functional readiness; CTO formal review APPROVED.
+
+## Completion Meaning
+WP-06E completion authorizes handoff to the separate Strategy Tester Validation/data-collection milestone only. It does not authorize Demo/Live trading, claim profitability, or close D-06-06.

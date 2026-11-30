@@ -198,21 +198,21 @@ Grid V1 จะถือว่าเสร็จได้เมื่อครบ
 หากเอกสารขัดแย้งกัน ให้หยุดระบุความขัดแย้งก่อนแก้ Source; ใช้ผล User-approved decision ที่ใหม่กว่าเป็นหลัก และอัปเดตเอกสารที่เก่ากว่าให้สอดคล้อง
 
 
-## 7. Strategy Tester First — Roadmap Addendum (2026-11-27)
+## 7. Strategy Tester First — Roadmap Addendum (updated 2026-11-30)
 
 Product Owner has explicitly reprioritized Grid V1: make the current Grid operational on MT5 Strategy Tester first, collect reproducible trading data, then complete Multi-Position Architecture before broker Demo.
 
 ### 7.1 Current Milestone — WP-06 Production EA / Strategy Tester Integration
 
-CTO Design & Planning is active; implementation is NOT authorized. The detailed decomposition and design drafts are in [WP-06 README](WorkPackages/WP-06/README.md), [Architecture](WorkPackages/WP-06/ARCHITECTURE.md), and [Open Decisions](WorkPackages/WP-06/WP-06_DECISIONS.md).
+WP-06A–WP-06E design contracts and focused test plans were finalized on 2026-11-30; implementation is NOT authorized. See [WP-06 README](WorkPackages/WP-06/README.md), [Architecture](WorkPackages/WP-06/ARCHITECTURE.md), and [Design Decisions](WorkPackages/WP-06/WP-06_DECISIONS.md).
 
 | WP | Work Package | Current Planning State | Outcome |
 |---|---|---|---|
-| WP-06A | Production EA Bootstrap & Recovery Gate | Design Draft | Production EA shell, configuration validation, Identity, canonical restore and WP-05C gate release |
-| WP-06B | Trade Event Intake & Entry Deal Correlation | Design Draft | Exact durable Request/Order/Deal association required before Position reconciliation |
-| WP-06C | Initial Anchor & Grid Entry Runtime | Design Draft | Initial fill becomes Anchor; normal Grid Candidate → Resolver → Policy → Adapter → Reconciliation flow |
-| WP-06D | Position Management, TP & Configuration Reset | Design Draft; TP decision pending PO | Existing-position management, approved TP behavior, Mode/Step reset |
-| WP-06E | Strategy Tester End-to-End Readiness | Design Draft | Production EA compile and agreed Hedging Strategy Tester functional matrix |
+| WP-06A | Production EA Bootstrap & Recovery Gate | Design Finalized | Canonical-first restore, Fixed Lot migration, Lifecycle mirror validation and WP-05C gate |
+| WP-06B | Trade Event Intake & Entry Deal Correlation | Design Finalized | Bounded callback intake, exact Order→Deal correlation, durable idempotent evidence and History fallback |
+| WP-06C | Initial Anchor & Grid Entry Runtime | Design Finalized | Typed Initial Intent, atomic Bootstrap from actual fill and normal Grid candidate pipeline |
+| WP-06D | Position Management, TP & Configuration Reset | Design Finalized; D-06-01 approved | Verified per-Position TP protection, reason-free close/retouch and safe Mode/Step reset |
+| WP-06E | Strategy Tester End-to-End Readiness | Design Finalized | Focused Hedging Tester matrix and reproducibility evidence |
 
 ### 7.2 Strategy Tester / Demo Separation
 
@@ -225,12 +225,12 @@ The current one Entry Request : one Position Identifier contract is only accepta
 
 WP-05D full Production Event Integration is deferred for Demo readiness. WP-06B may implement only the minimum event/deal evidence bridge proven necessary for Strategy Tester. CR-07 remains deferred until the Multi-Position contract is approved and its criteria are rewritten.
 
-### 7.3 Open Product / Architecture Decisions
+### 7.3 Resolved Contracts and Remaining Proof
 
-- The per-Position broker-side TP rule is already approved: BUY actual fill + one GridStep; SELL actual fill − one GridStep; no Basket TP. CTO must verify that reason-free Full Close + Level/quote state preserves the required retouch-before-reentry behavior.
-- CTO must verify MT5 Strategy Tester trade-event ordering and decide between OnTradeTransaction with bounded History fallback versus serialized History polling.
-- Initial Anchor + Position Mapping must be durably bootstrapped atomically from actual fill evidence.
-- Lifecycle and canonical Reducer configuration authority must be unified/validated before implementation.
-- Restart/recovery validation must distinguish true EA/terminal restart from in-memory reinitialization.
+- D-06-01 TP, D-06-03 atomic Initial Bootstrap and D-06-04 canonical configuration authority are Product Owner-approved design contracts; see WP-06_DECISIONS.md.
+- D-06-02 Minimal Strategy Tester Probe is CLOSED from R-03. It proves one observed BUY/single-Deal path and same-run recovery only; it does not prove SELL, partial fills, True Restart or crash durability.
+- WP-06B design selects short OnTradeTransaction enqueue plus serialized exact Order→Deal correlation and bounded exact-order History fallback.
+- WP-06E must verify the exact Hedging Tester configuration, actual filling mode and one Request : one Position Identifier contract. Multiple Identifiers fail closed.
+- D-06-06 genuine EA/Terminal restart proof is deferred separate research and is not a WP-06 implementation or WP-06E acceptance prerequisite. Same-run recovery/reinitialization is not True Restart.
 
-No Demo/Live execution, no implementation, and no commit/push are authorized by this roadmap addendum.
+No Production implementation, Strategy Tester Trade Request, Demo/Live execution, or commit/push is authorized by this roadmap addendum.

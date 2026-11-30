@@ -1,62 +1,78 @@
 # WP-06C — Initial Anchor & Grid Entry Runtime
 
-สถานะ: CTO Design — D-06-03 approved by Product Owner; implementation not authorized
+สถานะ: CTO Design — D-06-03 approved; contract finalized; implementation NOT authorized
 
 ## Objective
-Connect the approved initial-entry and normal Grid candidate flows to the existing Entry Execution Pipeline so a Grid can establish its first real Anchor and subsequently open one Position per eligible Grid Level under the supported current contract.
+เชื่อม initial-entry และ normal Grid candidate flow เข้ากับ Entry Execution Pipeline เพื่อสร้าง Anchor จาก fill จริง และเปิด Position สำหรับ Grid Level ที่ eligible ภายใต้ contract หนึ่ง Request ต่อหนึ่ง Position Identifier
 
 ## Scope
-- Initial Entry wait logic using executable-side quote and hard Bounds.
-- Persist initial-entry intent before market request.
-- After exact Deal/Position evidence is correlated, bootstrap Anchor from actual fill price and exact Position Identifier.
-- Define and implement one atomic canonical persistence transition for initial Anchor configuration + Anchor Mapping + Anchor ACTIVE; no partial Anchor or mapping state.
-- Initialize two-sided Engine/Coordinator geometry only from the actual Anchor fill and approved config.
-- Normal tick flow: drain queued trade evidence / bounded History recovery, persist Deal Associations, acquire a complete/stable Position snapshot and run WP-05C reconciliation first; only then obtain current Bid/Ask, call Coordinator UpdatePrice and process at most one candidate per price check.
-- Construct exact execution candidate provenance and route Candidate → Resolver → Policy → Entry Adapter → Coordinator request result.
-- Ensure accepted/placed requests remain unresolved until WP-06B evidence + WP-05C stable Position reconciliation.
-- Prevent duplicate requests while unresolved; preserve deferred candidate selection behavior.
-- Keep all new-entry checks within Bounds and continue existing Position management when outside Bounds.
-- Add minimal runtime diagnostics for candidate, target, request, order/deal, mapping and state transitions.
+- Initial Entry wait โดยใช้ executable-side quote และ hard Bounds
+- Persist typed Initial Entry Intent ก่อนส่ง market request
+- Correlate actual Deal(s) ผ่าน WP-06B และสร้าง Anchor จาก fill evidence จริง
+- Atomic Initial Bootstrap: canonical config + Anchor + geometry + Anchor mapping + ACTIVE ใน journal commit เดียว
+- สร้าง Engine/Coordinator geometry หลัง Bootstrap durable เท่านั้น
+- Normal tick orchestration: process event/deal evidence → persist Deal Associations → complete/stable Position snapshot → WP-05C → manage existing Positions → evaluate at most one candidate
+- Route Candidate → Resolver → Policy → Entry Adapter → Coordinator request result
+- Accepted/PLACED request remains unresolved until WP-06B + WP-05C complete
+- Suppress duplicate request while unresolved; preserve deferred-candidate policy
+- Bounds block new entries only; management of existing Positions continues
+- Diagnostics for candidate/target/request/order/deal/position/mapping/state
 
-## Approved Initial Bootstrap Contract — D-06-03
+## D-06-03 Initial Bootstrap Contract
 
-### Pre-Configuration Initial Intent
-- A fresh instance is eligible for `WAIT_INITIAL_ENTRY` only after WP-06A proves there is no prior canonical Grid state, no owned live Position and no unresolved Request.
-- When executable-side quote is inside inclusive Bounds, persist a typed Initial Entry Intent before invoking the Entry Adapter. This intent is explicitly marked as `INITIAL_ENTRY`; it does not require an Anchor, Level ID, normal Grid Config Epoch or initialized Grid geometry.
-- Persist the Execution Result and exact Order Ticket using the durable request lifecycle. Accepted/placed is not a fill. While unresolved, suppress all additional entry requests.
-- A rejected/terminal no-fill request may return to `WAIT_INITIAL_ENTRY` only when authoritative execution and exact-order History evidence prove that no Entry Deal exists. Failed/incomplete History access is not proof of no fill.
+### Initial Intent
+- Fresh instance may enter WAIT_INITIAL_ENTRY only after WP-06A confirms no canonical Grid, no owned live Position and no unresolved Request.
+- When executable-side quote is within inclusive Bounds, persist typed `INITIAL_ENTRY` Intent before calling Entry Adapter.
+- Initial Intent is pre-configuration: it has no Anchor, Level ID, normal Config Epoch or Grid geometry.
+- Persist execution outcome and exact Order Ticket. Accepted/PLACED is not Fill.
+- While unresolved, no other Entry Request is allowed.
+- Return to WAIT_INITIAL_ENTRY after a rejected/terminal no-fill result only when authoritative execution result and successful complete exact-order History evidence prove there is no Entry Deal. Incomplete History is never proof of no fill.
 
 ### Evidence and Atomic Bootstrap
-1. WP-06B correlates every Entry Deal by exact Order Ticket. All contributing Deals must refer to the same supported Position Identifier; aggregate volume must equal the live Position volume within the platform's volume-step precision and must not exceed Requested Volume.
-2. Acquire a complete/stable Open Positions snapshot and prove the Position matches the exact Instance Symbol, Magic and Position Identifier. No Comment/price/time heuristic is permitted.
-3. Calculate Anchor from actual Deal evidence. For one Deal, use its actual `DEAL_PRICE`. For multiple partial Deals of the same Position Identifier, use `sum(DEAL_PRICE × DEAL_VOLUME) / sum(DEAL_VOLUME)`, then normalize to Symbol tick precision. Compare against the broker/Tester Position average open price within one Symbol tick; mismatch is Recovery Error. Never use request quote, current Bid/Ask or `CTrade.ResultPrice` as a substitute for persisted Deal evidence.
-4. Append one typed, versioned Initial Bootstrap journal record. The compound payload contains the Initial Request ID, exact Order/Deal evidence references, Position Identifier, Mode, Bounds, Grid Step, Fixed Lot, actual Anchor, new Config Epoch, deterministic level geometry, Anchor Position Mapping and Anchor `ACTIVE` transition.
-5. Reducer validates every sub-transition against a temporary/backup projection before persistence. Append and flush the single compound journal record, then publish the new in-memory projection atomically. If append/flush fails, no in-memory state changes. If publication fails after a durable append, keep all runtime gates closed and rebuild by replaying the durable record; never attempt a second bootstrap record or expose partial state.
-6. Only after durable commit, successful projection validation and runtime hydration may normal Grid candidate processing begin.
+1. WP-06B correlates all Entry Deals by exact persisted Order Ticket. All contributing Deals must share one Position Identifier; aggregate volume must be positive, not exceed Requested Volume, and reconcile to the Position's current volume within Symbol volume-step precision.
+2. Acquire a complete/stable Open Positions snapshot. Prove exact Instance Symbol, Magic and Position Identifier. No Comment/price/time heuristic.
+3. Anchor = actual Deal fill:
+   - one Deal: its actual DEAL_PRICE;
+   - multiple partial Deals for the same Position Identifier: volume-weighted average `sum(price × volume) / sum(volume)`;
+   - normalize to Symbol tick precision and compare with Position average open price within one tick. Mismatch => Recovery Error.
+4. Append one versioned Initial Bootstrap journal record containing Request ID, exact Order/Deal evidence references, Position Identifier, Mode, Bounds, Grid Step, Fixed Lot, actual Anchor, Config Epoch, deterministic geometry, Anchor Position Mapping and Anchor ACTIVE.
+5. Reducer validates the entire compound transition against a temporary projection before persistence. Append + flush one journal record before publishing in-memory state.
+6. If append/flush fails, no in-memory transition. If durable append succeeds but publication fails, keep gates closed and rebuild by replaying the durable record; never append a second bootstrap or expose partial state.
+7. Only after durable commit, projection validation and runtime hydration may normal candidate evaluation begin.
 
-The Initial Intent and Initial Bootstrap are distinct journal semantics; do not emulate them using `RESET_COMMITTED`, a normal Grid Entry Intent or separate Lifecycle/Reducer writes. This is a narrowly scoped, approved Reducer/Journal schema amendment. The current one-Request-to-one-Position-Identifier limit remains in force; a second Identifier fails closed.
+Initial Intent and Initial Bootstrap are distinct journal semantics. Do not emulate them with RESET_COMMITTED, a normal Grid Entry Intent or independent Lifecycle/Reducer writes. Multiple Position Identifiers for one Request remain unsupported and fail closed.
+
+## Normal Grid Entry Contract
+- Each price evaluation obtains current executable-side quote and calls Coordinator UpdatePrice once.
+- Execute at most one selected candidate per price check; preserve current BUY-lowest / SELL-highest priority and existing activation/retrace rules.
+- Resolver validates Instance/Symbol/Magic/Mode/Config Epoch/Level/target context before Policy/Adapter.
+- Intent is durable before Trade Request. DONE/PLACED is not fill confirmation.
+- No subsequent request until exact Deal Association is durable and WP-05C reconciles the matching Position snapshot.
+- If event/history/snapshot evidence is pending, incomplete or conflicting, do not evaluate/send another candidate.
+- If price leaves Bounds after activation, block new entries only; do not disable safe management of existing Positions.
 
 ## Out of Scope
-- TP/SL/close management and reset.
-- Multi-Position-per-Request architecture.
-- Changes to existing Engine selection rules, Grid geometry, Entry Policy eligibility or Bounds semantics.
-- Demo/Live trading.
-- Reducer/Storage schema changes outside the approved D-06-03 Initial Intent/Bootstrap and D-06-04 canonical configuration amendments.
+- TP/SL, Position close and Mode/Step reset execution (WP-06D)
+- Multi-Position-per-Request architecture
+- Changes to existing Engine selection, Grid geometry, Policy eligibility or Bounds semantics
+- Demo/Live trading
+- Reducer/Storage changes outside approved D-06-03 Initial Intent/Bootstrap and D-06-04 canonical configuration amendments
 
 ## Dependencies
-- WP-06A bootstrap/recovery gate.
-- WP-06B exact Deal Association intake.
-- D-06-03 Initial Entry Intent / atomic Bootstrap schema amendment (approved by Product Owner).
-- Current one Request : one Position Identifier contract, proven for the selected Tester configuration.
+- WP-06A bootstrap/recovery gate
+- WP-06B exact Deal Association interface and durable evidence
+- WP-05A/B/C canonical persistence, restoration and Position reconciliation
+- D-06-03 and D-06-04 approved design contracts
+- Selected Tester configuration must validate current one Request : one Position Identifier limit before broader E2E acceptance
 
 ## Acceptance Criteria
 - Fresh Grid waits outside Bounds and sends no request.
-- Initial BUY/SELL request is sent only inside Bounds and only once.
-- Anchor equals the actual Deal fill price, or the volume-weighted average of actual partial Deal fills for the same Position Identifier; never requested/current quote approximation.
-- Anchor mapping and ACTIVE state become visible only after exact Deal + Position evidence and atomic durable commit.
-- Engine/Coordinator levels are built from the actual Anchor and approved Step/Bounds.
-- Normal Grid entries use the existing Coordinator → Resolver → Policy → Adapter pipeline.
-- At most one candidate is executed per price check; BUY/SELL candidate priority matches existing Engine contract.
+- Initial BUY/SELL sends one request only inside Bounds.
+- Actual Deal fill (or weighted partial fill) becomes Anchor; never request/current quote approximation.
+- Initial config, Anchor mapping and ACTIVE become visible only after exact evidence and atomic durable commit.
+- Coordinator geometry derives from actual Anchor + approved Step/Bounds.
+- Normal entries use existing Candidate → Resolver → Policy → Adapter path.
+- At most one candidate per price check; priority and state transitions match existing Engine contract.
 - No duplicate request while unresolved; no premature ACTIVE.
-- Bounds block new entries only; existing owned Position management is not disabled.
-- Dedicated fake-port integration tests and full no-trade regression pass; CTO review APPROVED.
+- Event evidence and stable Position reconciliation precede next candidate evaluation.
+- Unit/fake-port tests + no-trade regression pass; CTO review APPROVED.

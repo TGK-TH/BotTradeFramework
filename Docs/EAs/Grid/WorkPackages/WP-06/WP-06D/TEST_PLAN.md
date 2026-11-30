@@ -1,27 +1,46 @@
 # WP-06D — Test Plan
 
-สถานะ: Draft — TP rule known; test must verify reason-free close compatibility
+สถานะ: CTO Design — finalized; implementation NOT authorized
 
 ## Preconditions
-- WP-06A/B/C complete.
-- Apply D-06-01: broker-side TP per Position = actual fill + GridStep for BUY, actual fill − GridStep for SELL.
-- No Basket TP. Same rule applies to Anchor and normal Positions.
+- WP-06A/B/C and WP-05A/B/C contracts available.
+- D-06-01 approved per-Position broker-side TP rule.
 - Fresh no-trade Grid Regression baseline recorded.
+- Unit tests use fake Position/Trade/Storage/Snapshot ports only; no Trade API requests.
 
-## Test Cases
+## Required No-Trade Tests
 | ID | Scenario | Expected |
 |---|---|---|
-| D-01 | Owned BUY/SELL Position | Broker-side TP equals actual fill ± one GridStep; same for Anchor and normal Levels |
-| D-01a | GridStep reset is pending while old Positions are being closed | Existing broker TP is not rewritten during close/reconciliation; rebuilt Grid uses the new Step for new Positions |
-| D-02 | Foreign Symbol/Magic Position | Never modified or closed |
-| D-03 | TP modify/close rejected | Mapping and ACTIVE retained; retry/error policy explicit |
-| D-04 | Partial Close | Position remains ACTIVE while volume > 0 |
-| D-05 | Full Close absent from stable snapshot | Reason-free durable Full Close transition |
-| D-06 | Position remains in snapshot after close request | No reset/rebuild; wait/retry per policy |
-| D-07 | Mode change with owned Positions | Close owned positions only, reconcile, then apply mode |
-| D-08 | GridStep change with owned Positions | Close owned positions only, reconcile, then rebuild with same Anchor per approved contract |
-| D-09 | Close scan invalid/unstable | No Full Close / no rebuild |
-| D-10 | Bounds outside market with open Position | Broker-side TP remains active; block only new entries |
-| D-10a | Position closes by TP | Full Close remains reason-free; Level cannot re-enter until price retouches/crosses original Entry Level |
-| D-11 | Storage/reconciliation failure | Fail closed; never assume flat |
-| D-12 | Restart during pending reset | Restore pending reset; do not apply until fresh reconciliation |
+| D-01 | BUY/SELL Anchor and normal Position | TP target = actual fill ± entry-time GridStep |
+| D-02 | Existing Position after GridStep input change | Existing TP unchanged; new Position uses new Step |
+| D-03 | TP modify success response but selected Position still has wrong/missing TP | Not accepted as protected; mapping retained; new-entry gate closed |
+| D-04 | Retryable/uncertain TP modification | One retry max per serialized cycle; reselect/revalidate exact Identifier each time |
+| D-05 | TP retry exhaustion/non-retryable rejection | POSITION_PROTECTION_ERROR after 3 attempts (one per serialized cycle); retry metadata survives restore; mapping/ACTIVE retained; no automatic close |
+| D-06 | Foreign Symbol/Magic/Identifier | Never modified |
+| D-07 | Partial Close leaves positive volume | Position remains ACTIVE and mapped |
+| D-08 | Full Close but Position still appears in snapshot | No Full Close transition |
+| D-09 | Position Identifier absent from complete/stable snapshot | Reason-free Full Close transition only |
+| D-10 | BUY TP-side quote remains above Entry Level after close | Level cannot re-enter until Bid retouches/crosses original Entry Level |
+| D-11 | SELL TP-side quote remains below Entry Level after close | Level cannot re-enter until Ask retouches/crosses original Entry Level |
+| D-12 | Quote already crossed Entry Level before Full Close is observed | Existing normal Level/quote rules apply; no fabricated close reason |
+| D-13 | Reset close result accepted but Position remains | No duplicate close in same unresolved cycle; mapping retained; retry at most 3 attempts (one per serialized cycle); then RESET_CLOSE_ERROR without clearing mapping or rebuilding |
+| D-14 | Invalid/unstable snapshot or storage failure during reset | No Full Close, reset commit or rebuild |
+| D-15 | Mode change with owned Positions | Close owned only → stable flat proof → commit new Mode → WAIT_INITIAL_ENTRY |
+| D-16 | GridStep change with owned Positions | Close owned only → stable flat proof → commit new Step → same Anchor geometry rebuilt |
+| D-17 | Restart during TP protection error or pending reset | Restore TP/reset attempt counters and pending status from Lifecycle metadata; revalidate exact Identifier and live TP/snapshot before any further attempt; missing/corrupt metadata fails closed |
+| D-18 | Price outside Bounds with owned Position | TP/protection/reset management continues; new entries blocked |
+
+## Strategy Tester Scenarios (separate authorization)
+- Confirm actual broker-side TP for BUY and SELL Anchor/normal Positions.
+- Confirm TP close + retouch-before-reentry for both directions.
+- Confirm Mode and GridStep reset order and flat proof.
+- Confirm TP modify failure handling only if Tester can deterministically induce it; otherwise retain as fake-port test and document untested broker failure path.
+- All Tester scenarios require explicit Product Owner approval before sending simulated requests.
+
+## Regression
+- Position Reconciliation / Mapping Reducer / Snapshot Storage
+- Runtime Restoration / Lifecycle reset
+- Order Execution Adapter
+- Full latest no-trade Grid Regression
+
+No Unit Test may send a Trade Request. No Demo/Live execution.
