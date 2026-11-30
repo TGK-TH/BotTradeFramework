@@ -1,7 +1,7 @@
 # WP-06 — Design Decisions / Open Questions
 
 อัปเดต: 2026-11-30
-สถานะ: WP-06A–E design contracts finalized; implementation NOT authorized
+สถานะ: WP-06A implementation authorized (Freebuff) after D-06-04 schema amendment approval; WP-06B–E remain unauthorized.
 
 ## Confirmed Product Constraints
 - Goal: operational functional Grid V1 in MT5 Strategy Tester before Demo.
@@ -48,8 +48,11 @@
 ## D-06-04 — Canonical Configuration Authority (Product Owner approved)
 - Canonical Mapping Reducer Snapshot + Journal owns trading config/geometry incl. Instance/Symbol/Magic, Mode, Bounds, Step, Anchor, geometry, Config Epoch, Deal Associations, Position Mappings and Fixed Lot.
 - Lifecycle persistence owns orchestration/reset metadata only. Duplicate legacy values are mirrors; mismatch fails closed.
-- Missing Fixed Lot migration may adopt validated current Input only when no owned live Position and no unresolved Request; persist migration durably before gate release. Otherwise Recovery Error.
-- Config Epoch advances only through committed canonical transitions.
+- Missing Fixed Lot migration may adopt validated current Input only for a persisted legacy canonical Grid state after a complete/stable full-account snapshot proves no owned live Position and canonical recovery proves no unresolved Request; otherwise Recovery Error.
+- WP-06A owns the D-06-04 schema amendment in the existing Reducer + Journal + Snapshot: dedicated versioned `FIXED_LOT_MIGRATION` record, canonical Fixed Lot/presence projection, backward-compatible legacy Snapshot read, and new Snapshot serialization/replay/rotation support. No second store and no `LIFECYCLE_UPDATE` overloading.
+- Migration append + flush precedes projection publication; identical replay is a no-op; conflicting duplicate/evidence fails closed. Migration records source Config Epoch and preserves it because this is schema normalization, not a user-requested trading configuration transition.
+- A fresh instance with no canonical Grid state defers Fixed Lot persistence to WP-06C's atomic Initial Bootstrap. WP-06C consumes the WP-06A Fixed Lot API and may change Reducer/Storage only for D-06-03 Initial Intent/Bootstrap.
+- Config Epoch advances only through committed canonical configuration transitions; schema migration preserves the existing epoch.
 
 ## D-06-05 — Exact Tester Execution Contract
 - Not a separate design choice awaiting discovery: WP-06E must record the exact supported Hedging account mode, Symbol constraints, actual filling mode, tick model and Request/Order/Deal/Position evidence.
@@ -63,14 +66,15 @@
 - Separate Trello card #25 remains a research item; no implementation or trade request authorized.
 
 ## WP-06 Contract Summary
-- WP-06A: canonical-first startup, safe Fixed Lot migration, Lifecycle mirror validation, stable Position reconciliation and gate release.
+- WP-06A: canonical-first startup, D-06-04 Fixed Lot schema amendment + safe legacy migration (dedicated journal record, Reducer projection and versioned Snapshot compatibility), Lifecycle mirror validation, stable Position reconciliation and gate release.
+- WP-06C consumes the Fixed Lot canonical projection/API established by WP-06A; WP-06C may add only D-06-03 Initial Intent/Bootstrap journal semantics and must not reimplement D-06-04.
 - WP-06B: bounded OnTradeTransaction intake, serialized exact Order→Deal correlation, versioned/idempotent Deal evidence, partial Deals for one Identifier, bounded exact-order History fallback.
 - WP-06C: typed Initial Intent, atomic Initial Bootstrap, actual fill-derived Anchor, normal Grid candidate execution.
 - WP-06D: per-Position TP protection/retry, reason-free Full Close + retouch behavior, exact-owned close/reconcile/reset sequencing.
 - WP-06E: focused integrated Tester scenarios, exact configuration verification and reproducibility package.
 
 ## Execution / Approval Boundary
-- Design contracts finalized; Product Owner implementation authorization has NOT been granted.
+- Design contracts finalized. WP-06A implementation is authorized (Freebuff) after PO approval of the D-06-04 canonical schema amendment on 2026-11-30; WP-06B–E remain unauthorized.
 - Each WP needs its own implementation authorization and fresh no-trade Grid Regression PASS.
 - Implementation/User Verification/CTO Review remain sequential one WP at a time.
 - No Demo/Live requests; no commit/push without explicit approval.

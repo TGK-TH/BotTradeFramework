@@ -35,7 +35,7 @@
    - one Deal: its actual DEAL_PRICE;
    - multiple partial Deals for the same Position Identifier: volume-weighted average `sum(price × volume) / sum(volume)`;
    - normalize to Symbol tick precision and compare with Position average open price within one tick. Mismatch => Recovery Error.
-4. Append one versioned Initial Bootstrap journal record containing Request ID, exact Order/Deal evidence references, Position Identifier, Mode, Bounds, Grid Step, Fixed Lot, actual Anchor, Config Epoch, deterministic geometry, Anchor Position Mapping and Anchor ACTIVE.
+4. Append one versioned Initial Bootstrap journal record containing Request ID, exact Order/Deal evidence references, Position Identifier, Mode, Bounds, Grid Step, Fixed Lot read from the WP-06A canonical Fixed Lot contract, actual Anchor, Config Epoch, deterministic geometry, Anchor Position Mapping and Anchor ACTIVE. Mark `has_canonical_fixed_lot=true` and `fixed_lot_migration_key="-"` because this is initial configuration, not legacy migration.
 5. Reducer validates the entire compound transition against a temporary projection before persistence. Append + flush one journal record before publishing in-memory state.
 6. If append/flush fails, no in-memory transition. If durable append succeeds but publication fails, keep gates closed and rebuild by replaying the durable record; never append a second bootstrap or expose partial state.
 7. Only after durable commit, projection validation and runtime hydration may normal candidate evaluation begin.
@@ -56,13 +56,14 @@ Initial Intent and Initial Bootstrap are distinct journal semantics. Do not emul
 - Multi-Position-per-Request architecture
 - Changes to existing Engine selection, Grid geometry, Policy eligibility or Bounds semantics
 - Demo/Live trading
-- Reducer/Storage changes outside approved D-06-03 Initial Intent/Bootstrap and D-06-04 canonical configuration amendments
+- Reducer/Storage changes outside approved D-06-03 Initial Intent/Bootstrap. D-06-04 Fixed Lot schema, migration, replay and Snapshot compatibility are owned and delivered by WP-06A; WP-06C must consume that API and must not reimplement or redefine it.
 
 ## Dependencies
 - WP-06A bootstrap/recovery gate
 - WP-06B exact Deal Association interface and durable evidence
 - WP-05A/B/C canonical persistence, restoration and Position reconciliation
-- D-06-03 and D-06-04 approved design contracts
+- D-06-03 approved Initial Intent/Bootstrap contract
+- D-06-04 canonical Fixed Lot schema amendment and migration delivered by WP-06A
 - Selected Tester configuration must validate current one Request : one Position Identifier limit before broader E2E acceptance
 
 ## Acceptance Criteria

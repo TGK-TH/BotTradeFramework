@@ -1,41 +1,18 @@
-# Current TGK BotTradeFramework / Grid V1 Phase
+# Current Phase — TGK BotTradeFramework
 
-Updated: 2026-11-30 — WP-06A implementation authorized and started.
+Updated: 2026-11-30
 
-## Repository / Workflow
-- Repository: /Users/tachagon/Documents/13_Trade/1_Bot/BotTradeFramework
-- Branch: feature/grid-trading
-- WP-05A/B/C complete and closed.
-- User = Product Owner/QA; ChatGPT = CTO/Technical Lead; user chooses Codex or Freebuff.
-- Design/planning can be parallel; implementation, user verification and CTO review remain sequential, one card at a time.
-- No commit/push unless explicitly requested. Preserve all staged/unstaged/untracked changes. Unit tests must not send Trade Requests.
-- Freebuff is the user-selected implementer for WP-06A only; do not infer Freebuff is selected for later WPs.
-
-## Fresh Baseline and Authorization
-- On 2026-11-30, user reported all current no-trade Grid Regression tests passed. Treat as fresh pre-change baseline for WP-06A.
-- Product Owner explicitly authorized WP-06A implementation on 2026-11-30 and selected Freebuff.
-- WP-06A Trello #19 moved Ready -> In Progress: https://trello.com/c/3mG6BCRO/19-wp-06a-production-ea-bootstrap-recovery-gate
-- Durable handoff: `Docs/EAs/Grid/WorkPackages/WP-06/WP-06A/IMPLEMENTATION_TASK.md`
-- Scope sources: WP-06A/SPEC.md and TEST_PLAN.md. Freebuff must not use Serena MCP and must work from repository files only.
-- No WP-06A source implementation or test result is claimed yet. Freebuff must compile changed MQL5 programs to 0 errors/0 warnings; user runs MT5 tests and reports results. CTO review only after user reports PASS.
-
-## WP-06 Design Set
-- WP-06A: canonical-first Production EA bootstrap/recovery; Fixed Lot schema migration only on safe empty instance; Lifecycle mirror mismatch fails closed; stable snapshot + WP-05C gate. Tests A-01..A-22 (22).
-- WP-06B: bounded OnTradeTransaction enqueue; serialized exact DEAL_ORDER == persisted Order Ticket; versioned/idempotent Deal Associations; partial Deals only one Position Identifier and <= requested volume; bounded exact-order History fallback. Tests B-01..B-09 (9).
-- WP-06C: typed pre-config INITIAL_ENTRY Intent; atomic Initial Bootstrap journal commit with actual/weighted Deal fill Anchor, canonical config/Fixed Lot, Config Epoch, geometry, Anchor mapping and ACTIVE. Tests C-01..C-22 (22).
-- WP-06D: broker-side per-Position TP actual fill ± entry-time Step; verify modify result; CTO proposed max 3 TP/reset-close attempts (one per serialized cycle), persisted in Lifecycle orchestration metadata; protection/reset error blocks new entries without auto-close or forced rebuild. These retry defaults require explicit PO acceptance/revision before WP-06D implementation. Tests D-01..D-18 (18).
-- WP-06E: eight focused integrated Strategy Tester scenarios and reproducibility package; no profitability, Demo/Live or True Restart claim. Tests E-01..E-08 (8).
-
-## Product Decisions / Boundaries
-- D-06-01 TP approved.
-- D-06-02 Minimal Strategy Tester Probe CLOSED on R-03; observed BUY/single-Deal and same-run recovery only. SELL, partial fill, true terminal restart and crash durability not proven.
-- D-06-03 Initial Intent + atomic Bootstrap approved.
-- D-06-04 canonical Reducer Snapshot/Journal config authority incl. Fixed Lot approved; Lifecycle owns orchestration metadata.
-- D-06-05 exact Hedging Tester configuration and one Request : one Position Identifier must be verified in WP-06E; multiple IDs fail closed.
-- D-06-06 genuine restart proof is deferred separate research; not a WP-06/WP-06E prerequisite.
-- Multi-Position Architecture #16 stays Product Backlog until after Strategy Tester validation and before Demo.
-- WP-06B–E implementation is not authorized. Stop after WP-06A for user verification and CTO review; request separate PO authorization before WP-06B.
-- No Production implementation may send Trade Requests during WP-06A. No Strategy Tester trading run authorized by this WP. No Demo/Live.
-
-## Documents
-WP-06A handoff and status are recorded in SPEC.md, TEST_PLAN.md, IMPLEMENTATION_TASK.md, PROJECT_STATUS.md and Trello #19.
+## WP-06A status
+- WP-05A/B/C are closed. User reported the fresh no-trade Grid Regression baseline PASS on 2026-11-30.
+- WP-06A implementation is PO-authorized; implementer selected by user: Freebuff. Trello card #19 remains In Progress.
+- Freebuff initially stopped before edits because the existing Canonical Mapping Reducer/Journal/Snapshot schema did not persist Fixed Lot and the WP-06A handoff treated existing core components as read-only.
+- On 2026-11-30, PO approved the CTO recommendation: WP-06A owns the D-06-04 schema amendment within the existing canonical store. Add enum TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION=6 without renumbering 1–5; journal writer schema advances 1→2 while readers accept v1/v2; new record only in v2.
+- Migration payload v1 field order: v1|FIXED_LOT_MIGRATION|instance_id|symbol|magic|source_config_epoch|migration_key|fixed_lot. Migration key is deterministic from canonical identity + source Config Epoch + migration schema version.
+- Reducer projection gains Fixed Lot, has_canonical_fixed_lot, and fixed_lot_migration_key. STATE Snapshot payload v2 keeps the existing 18 header fields, then adds has_fixed_lot|fixed_lot|fixed_lot_migration_key before typed records; field count is 21 + existing typed-record counts. Continue accepting legacy STATE v1 (18 header fields). Keep other existing typed payloads at v1; do not globally bump TGK_GRID_MAPPING_PAYLOAD_VERSION.
+- Persist migration key through Snapshot rotation/compaction for duplicate/conflict detection after journal truncation. fixed_lot_migration_key is - when Fixed Lot comes from WP-06C Initial Bootstrap, and the deterministic migration key for a legacy migration.
+- Append + flush before in-memory publication. Identical replay is a no-op; conflicting duplicate/evidence fails closed. Migration preserves Config Epoch because it is schema normalization, not a user-requested trading configuration transition. Existing RESET_COMMITTED/config transitions must preserve an already committed Fixed Lot projection.
+- Acquire complete/stable full-account Position snapshot before migration. Apply migration only to persisted legacy Grid state after snapshot proves no owned live Position and canonical recovery proves no unresolved Request. Fresh instances create no fake config/migration in WP-06A; validated Fixed Lot remains pending for WP-06C atomic Initial Bootstrap.
+- WP-06C consumes WP-06A's Fixed Lot projection/API and sets migration key - for its Initial Bootstrap; it may extend Reducer/Storage only for D-06-03 and must not reimplement D-06-04.
+- WP-06A tests expanded from A-01..A-22 to A-01..A-26. Revised docs: WP-06A SPEC.md, TEST_PLAN.md, IMPLEMENTATION_TASK.md; WP-06C SPEC.md; WP-06_DECISIONS.md; ARCHITECTURE.md; README.md; Grid ROADMAP.md, Grid README.md, Grid architecture.md, PROJECT_STATUS.md; Trello #19.
+- Freebuff may resume WP-06A only. No WP-06B–E, no Trade Requests in bootstrap/tests, no Demo/Live, no commit/push. User runs MT5 tests; CTO formal review only after user-reported PASS.
+- No Production Code has been changed by ChatGPT as part of this contract amendment. No compile or MT5 tests were run for this documentation update.

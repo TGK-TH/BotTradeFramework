@@ -1,7 +1,7 @@
 # WP-06 — Grid V1 Production EA / Strategy Tester Integration
 
 อัปเดต: 2026-11-30
-สถานะ: CTO Design Set — WP-06A ถึง WP-06E finalized at design level; implementation NOT authorized
+สถานะ: WP-06A implementation authorized (Freebuff; D-06-04 canonical schema amendment approved 2026-11-30); WP-06B–E design finalized but implementation not authorized.
 
 ## เป้าหมาย
 เชื่อม Grid components ที่ผ่าน Unit/Component Tests ให้เป็น Production Grid V1 EA และพิสูจน์ functional lifecycle ใน MT5 Strategy Tester ภายใต้ Hedging configuration ที่ระบุชัดเจน
@@ -16,7 +16,8 @@
 Design/Planning ทำคู่ขนานได้ แต่ Implementation, User Verification และ CTO Review ทำทีละ WP ตามลำดับ dependency เท่านั้น
 
 ## Work Package Boundaries
-- WP-06A: Production EA shell, canonical-first recovery, Fixed Lot migration, Lifecycle mirror validation, stable Position reconciliation and gate release. No Entry/TP/close/reset request.
+- WP-06A: Production EA shell, canonical-first recovery, D-06-04 Fixed Lot schema amendment/migration in the existing Reducer + Journal + Snapshot, Lifecycle mirror validation, stable Position reconciliation and gate release.
+- WP-06C boundary: consumes WP-06A's canonical Fixed Lot projection/API; its Reducer/Storage changes are limited to D-06-03 Initial Intent/Bootstrap. No Entry/TP/close/reset request.
 - WP-06B: bounded event intake, exact persisted Order→Deal correlation, versioned/idempotent Deal Association, partial Deals for one Position Identifier, bounded History fallback. No mapping in callback, close-reason classification or multi-Identifier support.
 - WP-06C: typed Initial Entry Intent, atomic Initial Bootstrap, actual fill-derived Anchor, normal Candidate→Resolver→Policy→Adapter runtime, one unresolved Request at a time.
 - WP-06D: broker-side per-Position TP, protection retry/error, reason-free close/retouch behavior, safe close/reconcile/reset sequencing. CTO defaults are max 3 TP/reset-close attempts (one per serialized cycle), persisted in Lifecycle orchestration metadata; PO must accept/revise these limits before WP-06D implementation.
@@ -29,7 +30,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 - Coordinator UpdatePrice selects candidate; Reconcile consumes Position/Close facts. Entry Pipeline is Candidate → Resolver/Policy/Adapter.
 - Initial Anchor requires a pre-configuration Intent and a single atomic canonical Bootstrap commit.
 - Existing `CTGKGridOrderExecutionAdapter` is a reset/close adapter, not a general TP manager; TP management needs a separately scoped Position modification port/manager.
-- Canonical Mapping Reducer Snapshot/Journal is the trading configuration/geometry authority; Lifecycle persists orchestration/reset metadata only.
+- Canonical Mapping Reducer Snapshot/Journal is the intended trading configuration/geometry authority; the current source schema still lacks Fixed Lot. WP-06A's approved D-06-04 amendment adds it to that same Reducer + Journal + Snapshot; Lifecycle persists orchestration/reset metadata only.
 
 ## Approved Product Contracts
 ### Inputs and boundaries
@@ -48,7 +49,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 - After TP, no re-entry until original Entry Level is retouched/crossed. WP-06D must prove this with reason-free Full Close state; never classify closing reason.
 
 ### Persistence / Events
-- Canonical Reducer Snapshot/Journal owns trading config incl. Fixed Lot, geometry, Config Epoch, Deal Associations and Position Mappings.
+- Canonical Reducer Snapshot/Journal owns trading config incl. Fixed Lot, geometry, Config Epoch, Deal Associations and Position Mappings. WP-06A owns D-06-04 Fixed Lot schema/migration; WP-06C owns D-06-03 Initial Intent/Bootstrap only.
 - Lifecycle persistence owns orchestration/reset metadata; legacy duplicate fields are mirrors and mismatch fails closed.
 - OnTradeTransaction only enqueues/marks dirty. Serialized processing correlates by exact DEAL_ORDER == persisted Order Ticket.
 - Deal Association is durable before WP-05C consumes complete/stable Position snapshot.
@@ -68,7 +69,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 - Multi-Position-per-Request architecture remains deferred until after Strategy Tester validation and before broker Demo: [Trello #16](https://trello.com/c/Q9l3YpRF/16-arch-support-multiple-positions-per-grid-level-entry-request).
 
 ## Safety / Workflow
-- This is design finalization only. No Production Source implementation is authorized.
+- WP-06A implementation is authorized and In Progress with Freebuff. WP-06B–E remain design-only and require separate Product Owner authorization at each WP boundary.
 - Before each implementation: fresh no-trade Grid Regression PASS + explicit Product Owner authorization + user-selected Implementer.
 - Unit Tests never send Trade Requests. Strategy Tester trading scenarios require separate explicit Product Owner approval.
 - No Demo/Live requests, no commit/push without explicit approval.

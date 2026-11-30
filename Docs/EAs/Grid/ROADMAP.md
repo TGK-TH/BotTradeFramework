@@ -204,11 +204,11 @@ Product Owner has explicitly reprioritized Grid V1: make the current Grid operat
 
 ### 7.1 Current Milestone — WP-06 Production EA / Strategy Tester Integration
 
-WP-06A–WP-06E design contracts and focused test plans were finalized on 2026-11-30; implementation is NOT authorized. See [WP-06 README](WorkPackages/WP-06/README.md), [Architecture](WorkPackages/WP-06/ARCHITECTURE.md), and [Design Decisions](WorkPackages/WP-06/WP-06_DECISIONS.md).
+WP-06A–WP-06E design contracts and focused test plans were finalized on 2026-11-30. WP-06A implementation was authorized by the Product Owner on 2026-11-30 (Freebuff); WP-06B–E remain unauthorized. WP-06A owns the D-06-04 canonical Fixed Lot schema amendment/migration in the existing Reducer + Journal + Snapshot; WP-06C consumes that API and owns D-06-03 Initial Intent/Bootstrap. See [WP-06 README](WorkPackages/WP-06/README.md), [Architecture](WorkPackages/WP-06/ARCHITECTURE.md), and [Design Decisions](WorkPackages/WP-06/WP-06_DECISIONS.md).
 
 | WP | Work Package | Current Planning State | Outcome |
 |---|---|---|---|
-| WP-06A | Production EA Bootstrap & Recovery Gate | Design Finalized | Canonical-first restore, Fixed Lot migration, Lifecycle mirror validation and WP-05C gate |
+| WP-06A | Production EA Bootstrap & Recovery Gate | Implementation In Progress (PO authorized; Freebuff) | Canonical-first restore, D-06-04 Fixed Lot schema/migration, Lifecycle mirror validation and WP-05C gate |
 | WP-06B | Trade Event Intake & Entry Deal Correlation | Design Finalized | Bounded callback intake, exact Order→Deal correlation, durable idempotent evidence and History fallback |
 | WP-06C | Initial Anchor & Grid Entry Runtime | Design Finalized | Typed Initial Intent, atomic Bootstrap from actual fill and normal Grid candidate pipeline |
 | WP-06D | Position Management, TP & Configuration Reset | Design Finalized; D-06-01 approved | Verified per-Position TP protection, reason-free close/retouch and safe Mode/Step reset |

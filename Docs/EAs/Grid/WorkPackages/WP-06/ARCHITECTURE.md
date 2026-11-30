@@ -1,6 +1,6 @@
 # WP-06 — Production EA Integration Architecture
 
-สถานะ: CTO Design — finalized at contract level; implementation NOT authorized
+สถานะ: WP-06A implementation authorized (Freebuff); WP-06B–E remain design-only and unauthorized.
 อัปเดต: 2026-11-30
 
 ## 1. Runtime Composition
@@ -25,7 +25,7 @@ EA owns event serialization and orchestration. Reducer remains the sole canonica
 1. Validate chart Symbol and Inputs (Mode, Bounds, Step, Fixed Lot) and Symbol execution constraints.
 2. Initialize system-managed Instance Identity/Magic.
 3. Recover canonical Mapping Snapshot + Journal; validate schema, checksum, sequence and identity.
-4. Migrate missing canonical Fixed Lot only under D-06-04 safe-empty-instance rule; persist migration before proceeding.
+4. For a persisted legacy canonical Grid state missing Fixed Lot, apply the WP-06A-owned D-06-04 migration: append + flush a dedicated FIXED_LOT_MIGRATION record, then publish the canonical projection. Require a complete/stable snapshot proving no owned Position and no unresolved Request. Fresh instances defer Fixed Lot persistence to WP-06C Initial Bootstrap.
 5. Restore Lifecycle orchestration metadata; compare all duplicate legacy mirrors to canonical projection. Mismatch => Recovery Error.
 6. Hydrate runtime from canonical projection only.
 7. Initialize bounded event intake and exact-order history processor.
@@ -89,7 +89,7 @@ Instance ID, Symbol, Magic, lifecycle/gate state, Config Epoch, Request ID/type,
 - D-06-01 TP behavior: Product Owner approved; WP-06D specifies verification/failure/retry.
 - D-06-02 Probe: CLOSED based on R-03, limited to observed BUY/single Deal and same-run recovery. Not SELL/partial-fill/True Restart proof.
 - D-06-03 Initial Intent + atomic Initial Bootstrap: Product Owner approved.
-- D-06-04 canonical config authority + Fixed Lot persistence/migration: Product Owner approved.
+- D-06-04 canonical config authority + Fixed Lot persistence/migration: Product Owner approved; WP-06A owns the schema amendment, dedicated migration record, Reducer projection and Snapshot compatibility. Migration preserves Config Epoch; WP-06C consumes the resulting canonical Fixed Lot API and may extend storage only for D-06-03.
 - D-06-05 exact Hedging Tester execution contract: WP-06E verifies the declared configuration; multiple Position IDs per Request stops acceptance.
 - D-06-06 genuine EA/Terminal restart proof: separate research/validation card, not WP-06E claim or implementation prerequisite.
-- All approvals above are design decisions only; WP-06 Production implementation is NOT authorized.
+- WP-06A implementation is authorized (Freebuff); WP-06B–E remain design-only and unauthorized. Each subsequent WP requires separate PO authorization.
