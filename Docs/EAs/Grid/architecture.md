@@ -191,7 +191,7 @@ Product Owner อนุมัติ Design/Scope ของ WP-05A.3, WP-05B แ�
 - Test framework ตรวจเงื่อนไขและรายงานผล ไม่ได้เป็นหลักฐานแทนการทดสอบจริงใน MetaEditor/MT5
 
 
-## WP-06 — Production EA / Strategy Tester Integration (WP-06A Done 2026-11-30; WP-06B next planning item)
+## WP-06 — Production EA / Strategy Tester Integration (WP-06A Done 2026-11-30; WP-06B CTO Design/Contract Sign-off APPROVED; implementation unauthorized)
 
 WP-06A–WP-06E design contracts and focused test plans are finalized. See [WP-06 Overview](WorkPackages/WP-06/README.md), [Runtime Architecture](WorkPackages/WP-06/ARCHITECTURE.md), and [Design Decisions](WorkPackages/WP-06/WP-06_DECISIONS.md). Implementation order remains Bootstrap/Recovery → Trade Event & Deal Correlation → Initial Anchor/Grid Entry Runtime → Position Management/TP/Reset → Strategy Tester End-to-End Readiness. Design work may be parallel; implementation and verification remain sequential.
 

@@ -33,7 +33,7 @@
 - [WP-05A.3 — Anchor State Persistence Integration & Hardening](WorkPackages/WP-05A/Phase-1.3/SPEC.md)
 - [WP-05B — Runtime State Restoration](WorkPackages/WP-05B/SPEC.md) — DONE 2026-11-26; [CTO Code Review](WorkPackages/WP-05B/CODE_REVIEW.md)
 - [WP-05C — Open Positions Reconciliation](WorkPackages/WP-05C/SPEC.md) — DONE 2026-11-27
-- [WP-06 — Production EA / Strategy Tester Integration](WorkPackages/WP-06/README.md) — WP-06A DONE (2026-11-30; PO tests PASS; CTO Review APPROVED); WP-06B next planning item, implementation not authorized
+- [WP-06 — Production EA / Strategy Tester Integration](WorkPackages/WP-06/README.md) — WP-06A DONE (2026-11-30; PO tests PASS; CTO Review APPROVED); WP-06B CTO Design/Contract Sign-off APPROVED (D-06-07 PO-approved); implementation not authorized
 
 ## Current implementation boundary
 

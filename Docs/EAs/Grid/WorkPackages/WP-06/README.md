@@ -1,7 +1,7 @@
 # WP-06 — Grid V1 Production EA / Strategy Tester Integration
 
 อัปเดต: 2026-11-30
-สถานะ: WP-06A DONE (2026-11-30; Product Owner-reported Compile/Runtime PASS; CTO Formal Code Review APPROVED). WP-06B เป็นขั้นถัดไปสำหรับ Design/Planning; Implementation ยังไม่อนุญาต. WP-06C–E ยังไม่อนุญาตเช่นกัน.
+สถานะ: WP-06A DONE (2026-11-30; Product Owner-reported Compile/Runtime PASS; CTO Formal Code Review APPROVED). WP-06B CTO Design/Contract Sign-off APPROVED (2026-11-30; D-06-07 PO-approved); Implementation ยังไม่อนุญาตจนกว่า PO จะอนุมัติแยก. WP-06C–E ยังไม่อนุญาตเช่นกัน.
 
 ## เป้าหมาย
 เชื่อม Grid components ที่ผ่าน Unit/Component Tests ให้เป็น Production Grid V1 EA และพิสูจน์ functional lifecycle ใน MT5 Strategy Tester ภายใต้ Hedging configuration ที่ระบุชัดเจน
@@ -58,7 +58,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 
 ## Work Package Documents
 - [WP-06A SPEC](WP-06A/SPEC.md) · [TEST_PLAN](WP-06A/TEST_PLAN.md)
-- [WP-06B SPEC](WP-06B/SPEC.md) · [TEST_PLAN](WP-06B/TEST_PLAN.md)
+- [WP-06B SPEC](WP-06B/SPEC.md) · [TEST_PLAN](WP-06B/TEST_PLAN.md) · [CTO DESIGN REVIEW](WP-06B/DESIGN_REVIEW.md) — APPROVED (2026-11-30; D-06-07 PO-approved)
 - [WP-06C SPEC](WP-06C/SPEC.md) · [TEST_PLAN](WP-06C/TEST_PLAN.md)
 - [WP-06D SPEC](WP-06D/SPEC.md) · [TEST_PLAN](WP-06D/TEST_PLAN.md)
 - [WP-06E SPEC](WP-06E/SPEC.md) · [TEST_PLAN](WP-06E/TEST_PLAN.md)

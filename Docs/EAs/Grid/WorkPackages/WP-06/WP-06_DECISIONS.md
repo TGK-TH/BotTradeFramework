@@ -1,7 +1,7 @@
 # WP-06 — Design Decisions / Open Questions
 
 อัปเดต: 2026-11-30
-สถานะ: WP-06A DONE (2026-11-30; PO-reported Compile/Runtime PASS; CTO Formal Review APPROVED). WP-06B เป็นขั้นถัดไปสำหรับ Planning แต่ Implementation ยังไม่อนุญาต; WP-06C–E ยังไม่อนุญาต.
+สถานะ: WP-06A DONE (2026-11-30; PO-reported Compile/Runtime PASS; CTO Formal Review APPROVED). WP-06B CTO Design/Contract Sign-off APPROVED (2026-11-30; D-06-07 PO-approved); implementation ยังไม่อนุญาต. WP-06C–E ยังไม่อนุญาต.
 
 ## Confirmed Product Constraints
 - Goal: operational functional Grid V1 in MT5 Strategy Tester before Demo.
@@ -65,16 +65,23 @@
 - Keep TRUE_RESTART_RECOVERY=NOT_TESTED until demonstrated. Process-crash/power-loss claims require separate evidence and are not inferred from FileFlush invocation.
 - Separate Trello card #25 remains a research item; no implementation or trade request authorized.
 
+## D-06-07 — Entry Order Terminal Fill / No-Fill Resolution (Product Owner approved 2026-11-30)
+- Normal accepted Entry Request whose exact History Order is terminal and whose complete exact-order History scan proves zero Deals must be durably resolved as no-fill; clear the unresolved Request and return its target to `READY` for a later normal evaluation/retry.
+- Terminal partial fill with valid positive Deals is accepted at actual filled volume only after every Deal is durably recorded, the exact Order is terminal/finalized, and a complete/stable Position snapshot confirms the same single Position Identifier and aggregate volume within Symbol volume-step precision.
+- Initial Entry no-fill returns to `WAIT_INITIAL_ENTRY` under D-06-03; do not apply normal Grid `READY` semantics to Initial Intent.
+- Incomplete History, active/nonterminal Order, missing/invalid Order Ticket, multiple Position Identifiers, overfill or contradictory evidence must not resolve or map; enter Recovery Error and keep Entry Gate closed.
+- This decision defines Product behavior only. WP-06B implementation requires separate explicit PO authorization.
+
 ## WP-06 Contract Summary
 - WP-06A: canonical-first startup, D-06-04 Fixed Lot schema amendment + safe legacy migration (dedicated journal record, Reducer projection and versioned Snapshot compatibility), Lifecycle mirror validation, stable Position reconciliation and gate release.
 - WP-06C consumes the Fixed Lot canonical projection/API established by WP-06A; WP-06C may add only D-06-03 Initial Intent/Bootstrap journal semantics and must not reimplement D-06-04.
-- WP-06B: bounded OnTradeTransaction intake, serialized exact Order→Deal correlation, versioned/idempotent Deal evidence, partial Deals for one Identifier, bounded exact-order History fallback.
+- WP-06B: bounded OnTradeTransaction intake, serialized exact Order→Deal correlation, versioned/idempotent Deal evidence, terminal fill-set finalization, D-06-07 durable normal no-fill/partial-fill handling, bounded exact-order History fallback; CTO Design Sign-off APPROVED, implementation not authorized.
 - WP-06C: typed Initial Intent, atomic Initial Bootstrap, actual fill-derived Anchor, normal Grid candidate execution.
 - WP-06D: per-Position TP protection/retry, reason-free Full Close + retouch behavior, exact-owned close/reconcile/reset sequencing.
 - WP-06E: focused integrated Tester scenarios, exact configuration verification and reproducibility package.
 
 ## Execution / Approval Boundary
-- Design contracts finalized. WP-06A is Done after Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30. WP-06B is the next planning item; its implementation remains unauthorized. WP-06C–E also remain unauthorized.
+- WP-06A is Done after Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30. WP-06B CTO Design/Contract Sign-off is APPROVED on 2026-11-30 after D-06-07 PO approval; its implementation remains unauthorized. WP-06C–E also remain unauthorized.
 - Each WP needs its own implementation authorization and fresh no-trade Grid Regression PASS.
 - Implementation/User Verification/CTO Review remain sequential one WP at a time.
 - No Demo/Live requests; no commit/push without explicit approval.

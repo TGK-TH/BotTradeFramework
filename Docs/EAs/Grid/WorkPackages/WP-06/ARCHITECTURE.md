@@ -1,6 +1,6 @@
 # WP-06 — Production EA Integration Architecture
 
-สถานะ: WP-06A DONE (2026-11-30; PO-reported tests PASS; CTO Review APPROVED); WP-06B next planning item, implementation unauthorized; WP-06C–E unauthorized.
+สถานะ: WP-06A DONE (2026-11-30; PO-reported tests PASS; CTO Review APPROVED); WP-06B CTO Design/Contract Sign-off APPROVED (2026-11-30; D-06-07 PO-approved), implementation unauthorized; WP-06C–E unauthorized.
 อัปเดต: 2026-11-30
 
 ## 1. Runtime Composition
