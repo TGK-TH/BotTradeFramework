@@ -1,6 +1,6 @@
 # WP-06A — Production EA Bootstrap & Recovery Gate
 
-สถานะ: CTO Design — Contract finalized; implementation NOT authorized
+สถานะ: Contract finalized; PO authorized implementation on 2026-11-30. Implementer: Freebuff. See IMPLEMENTATION_TASK.md.
 
 ## Objective
 สร้าง Production Grid V1 EA shell และ initialization/recovery lifecycle ที่ประกอบ Identity, canonical persistence, Lifecycle orchestration, Runtime Restoration และ WP-05C ได้อย่างปลอดภัย โดยไม่สร้าง state authority ซ้ำซ้อน

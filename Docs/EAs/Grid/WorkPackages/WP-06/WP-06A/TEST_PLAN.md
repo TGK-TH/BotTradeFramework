@@ -1,6 +1,6 @@
 # WP-06A — Test Plan
 
-สถานะ: CTO Design — finalized; implementation NOT authorized
+สถานะ: Test Plan finalized; PO authorized implementation on 2026-11-30. Implementer: Freebuff. See IMPLEMENTATION_TASK.md.
 
 ## Preconditions
 - D-06-04 canonical configuration authority and Fixed Lot migration contract approved.
