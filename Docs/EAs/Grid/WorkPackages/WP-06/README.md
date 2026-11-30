@@ -1,6 +1,6 @@
 # WP-06 — Grid V1 Production EA / Strategy Tester Integration
 
-อัปเดต: 2026-11-28
+อัปเดต: 2026-11-30
 สถานะ: CTO Design & Planning — ยังไม่อนุมัติ Implementation
 
 ## เป้าหมาย
@@ -50,9 +50,8 @@ WP-06A ถึง WP-06E เป็น Dependency chain ตามลำดับ �
 ## CTO Design Review Findings (2026-11-27)
 
 Product Owner approved D-06-03 (typed Initial Entry Intent + atomic Initial Bootstrap schema amendment) and D-06-04 (canonical Reducer configuration authority + Fixed Lot persistence/migration) on 2026-11-27. These are design approvals only; implementation remains unauthorized.
-- WP-06B recommended event model: OnTradeTransaction is a short notification/enqueue path; serialized processing resolves exact Deal Ticket and exact DEAL_ORDER against the durable Order Ticket. A bounded exact-order History fallback is required for missed callbacks, queue overflow and restart. D-06-02 is now closed based on the R-03 Tester trace; true terminal restart remains a separate D-06-06 item.
+- WP-06B minimal design: short OnTradeTransaction enqueue; serialized exact DEAL_ORDER-to-persisted-Order correlation; versioned/idempotent Deal evidence; bounded exact-order History fallback; durable Deal Association before WP-05C. Partial Deals are supported only for one Position Identifier and within requested volume. See the revised WP-06B SPEC/TEST_PLAN (9 focused tests). D-06-02 Probe is CLOSED; its observed BUY/single-Deal evidence does not prove SELL, partial fills or True Restart.
 - WP-06C requires a distinct Initial Entry Intent and one atomic Initial Bootstrap journal commit. The current normal Entry Pipeline cannot start a fresh Grid because it requires an existing Config Epoch/geometry. This requires a scoped Reducer/Journal schema amendment.
-- WP-06B also requires a versioned Deal evidence projection: current Reducer records omit Deal price and reject all duplicate Deal Tickets, so weighted Anchor recovery and exact duplicate idempotency cannot be achieved by the existing schema unchanged.
 - WP-06A recommended authority split: canonical Mapping Reducer Snapshot/Journal owns trading configuration and geometry; extend it to persist Fixed Lot. Lifecycle Persistence owns orchestration/reset metadata; duplicated legacy values are mirrors and must match or fail closed.
 - These are CTO design recommendations, not implementation authorization. See WP-06_DECISIONS.md and each child SPEC for details and required approvals.
 

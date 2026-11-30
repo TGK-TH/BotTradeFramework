@@ -26,21 +26,23 @@ The user's previously approved Grid V1 TP contract is:
 
 The canonical WP-05A.2 Full Close transition remains reason-free. TP-specific recycle behavior must be achieved through the existing Level/quote state contract, not by reintroducing Closing Deal History, TP/NON-TP classification, or close-reason persistence. CTO must verify this equivalence in WP-06D tests.
 
-## D-06-02 — Deal Evidence Intake (CTO recommendation; Tester proof pending)
+## D-06-02 — Deal Evidence Intake (CTO design selected; Tester probe closed)
 
-Recommended design:
-1. OnTradeTransaction is a notification trigger only. For relevant DEAL_ADD notifications, capture the 64-bit Deal Ticket in a bounded pending queue (or bounded dirty-evidence set); do not mutate Reducer state or create mappings inside the callback.
-2. Process evidence serially from the EA event loop. Select the exact Deal Ticket from History and read DEAL_ORDER, DEAL_ENTRY, DEAL_TYPE, DEAL_SYMBOL, DEAL_MAGIC, DEAL_POSITION_ID, DEAL_VOLUME and DEAL_PRICE.
-3. Match DEAL_ORDER exactly to the durable Order Ticket in the one unresolved accepted Execution Result. Validate all properties against the Instance Symbol/Magic and supported entry direction.
-4. Append one Deal Association per unique Deal Ticket before WP-05C may reconcile the matching live Position. The current Reducer stores only Request ID, Deal Ticket, Position Identifier and volume, and rejects every duplicate Deal Ticket. WP-06B must add a versioned evidence projection with exact Order Ticket, Symbol, Magic, Deal Entry type, Position Identifier, volume and Deal price; identical duplicate evidence becomes a no-op, conflicting evidence becomes Recovery Error.
-5. Add bounded recovery when callback delivery is missed, the queue overflows, or the EA restarts with an unresolved Request. Select the History Order by its exact persisted Order Ticket, derive its setup time, scan a bounded History interval through now, and filter every candidate Deal by exact DEAL_ORDER.
-6. If exact History selection or required property reads fail, do not infer that no fill exists. Keep the gate closed; retry only through a deterministic bounded policy, then enter Recovery Error.
+Design contract selected for WP-06B:
+1. OnTradeTransaction is a short notification path: enqueue the 64-bit Deal Ticket only; no Reducer mutation, Journal write, Mapping or History scan inside callback.
+2. Serialized processing correlates History Deals only when exact DEAL_ORDER equals the persisted Order Ticket of the single accepted unresolved Request. CTrade.ResultDeal is a hint, not the complete Deal set.
+3. Validate Deal Entry/direction, Symbol, Magic, Order/Deal Ticket, Position Identifier, Volume and actual Deal Price.
+4. Support multiple partial Deals only when they share one Position Identifier and aggregate volume does not exceed Requested Volume. Anchor fill price is volume-weighted from actual Deal prices.
+5. Persist a versioned Deal Association before WP-05C reconciliation. Identical duplicate evidence is a no-op; conflicting evidence for the same Deal Ticket is Recovery Error. Preserve 64-bit identifiers exactly.
+6. Use bounded exact-order History recovery for missed callbacks, queue overflow and unresolved persisted Orders on startup/reinitialization. Incomplete History/property reads are not proof of no fill; keep the gate closed and enter Recovery Error after bounded retries.
+7. No comment, approximate price, time-proximity or Magic-only correlation. Multiple Position Identifiers per Request remain unsupported and fail closed.
+8. WP-06B accepts the typed INITIAL_ENTRY Request without a normal Config Epoch, but only through that explicit request type; WP-06C performs the atomic bootstrap after Deal evidence is durable.
 
-CTrade ResultDeal is a hint only, not the sole source of truth. Enumerate all Deals for the exact Order to support partial fills. Duplicate callback/History observations must be idempotent; a repeated Deal Ticket with conflicting properties is a recovery conflict, never an overwrite. Multiple Deals may aggregate only when all share one Position Identifier and do not exceed Requested Volume. More than one Position Identifier per Request remains unsupported and fails closed.
+The scope is intentionally reduced to the minimum required Grid V1 correctness paths. Focused tests cover exact correlation, partial Deals, duplicate/conflicting evidence, missed callback/queue overflow fallback, incomplete History, invalid evidence, unsupported multiple Position IDs, persistence replay and the Deal Association → stable Position Snapshot → WP-05C ordering.
 
-Event ordering is not a correctness guarantee. Exact Deal Ticket and exact Order Ticket are the correlation keys. The Tester integration trace must prove callback delivery, History selection, exact Order-to-Deal enumeration and restart fallback. This recommendation is not yet a verified MT5 guarantee.
+D-06-02 Minimal Strategy Tester Probe is CLOSED based on R-03. It proved one observed BUY request/deal path, callback capture, exact History lookup, Position Identifier correlation and same-run recovery. It did NOT prove SELL symmetry, partial-fill behavior, True Terminal Restart or power-loss durability. True restart remains separately tracked by D-06-06.
 
-Status: recommended design selected for planning; D-06-02 remains open until approved Tester evidence proves the behavior.
+Status: design direction selected for WP-06B planning; this is not implementation authorization. WP-06B still requires final SPEC/TEST_PLAN approval and explicit Product Owner implementation authorization.
 
 ## D-06-03 — Initial Anchor Durable Bootstrap (Product Owner approved)
 
@@ -75,14 +77,14 @@ Verify supported Tester account mode, execution mode, symbol volume constraints,
 ## Open Decision D-06-06 — Restart Coverage
 Define realistic Tester restart/recovery coverage separately from normal single-pass backtest. Do not claim restart resilience from a test that only reinitializes in-memory objects.
 
-## D-06-02 Probe Authorization / Scope Update (2026-11-28)
-Product Owner authorized preparation of a minimal Strategy Tester Probe. Probe design is documented in:
+## D-06-02 Probe Authorization / Closure (2026-11-28)
+Product Owner authorized the diagnostic Probe preparation and separately approved its Strategy Tester execution. The Probe was implemented, compiled, run and reviewed; Trello card #24 is CLOSED.
+
+Evidence and report:
 - [Probe SPEC](D-06-02_PROBE/SPEC.md)
 - [Probe TEST_PLAN](D-06-02_PROBE/TEST_PLAN.md)
+- [IMPLEMENTATION_REPORT](D-06-02_PROBE/IMPLEMENTATION_REPORT.md)
 - [Trello card #24](https://trello.com/c/7S8Pw7nE/24-d-06-02-minimal-strategy-tester-probe)
 
-The Probe is a separate diagnostic EA, not Production WP-06B code. It may send at most one Market Request per unique Session, only when running in Strategy Tester with an explicit enable input and all Hedging/symbol/volume/Magic safety gates passing. The default input must not send a request. Actual Tester execution requires a separate explicit Product Owner approval after Source Compile.
+R-03 proved one observed BUY request/deal path, callback capture, exact Order/Deal History lookup, Position Identifier correlation and same-run recovery. It did not prove SELL symmetry, partial-fill behavior, True EA/Terminal Restart or power-loss durability. Same-run cold-state recovery is not a genuine terminal restart. D-06-06 remains separate and is not a WP-06B implementation prerequisite unless its scope is explicitly revised.
 
-Important limitation found during official MQL5 documentation review: chart operations, including `ChartSetSymbolPeriod()`, have no effect in Strategy Tester. Therefore the Probe cannot use chart switching to claim a genuine EA reinitialization/restart. It will test a cold-state recovery simulation by clearing volatile callback state and reloading the persisted decimal-string Order Ticket within the same Tester run. This is not a true EA/Terminal restart. If a genuine restart path cannot be demonstrated, true restart recovery remains NOT_TESTED and D-06-02/D-06-06 must not be marked fully proven on that basis.
-
-Status: Probe scope authorized for preparation; Probe implementation/execution gates remain separate.
