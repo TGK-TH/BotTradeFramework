@@ -49,7 +49,7 @@ WP-05A.2 ครอบคลุม Durable Anchor/Level Transition, Journal Repla
 - TEST_PLAN: [Phase-1.3/TEST_PLAN.md](Phase-1.3/TEST_PLAN.md)
 - Implementation Task: [Phase-1.3/IMPLEMENTATION_TASK.md](Phase-1.3/IMPLEMENTATION_TASK.md) — neutral handoff for Codex or Freebuff; user chooses the Implementer.
 - Purpose: verify non-default Anchor State (`READY`, `ACTIVE`, `WAIT_ACTIVATION`) across Reducer Snapshot export, Snapshot Storage, Journal/Manifest rotation, restart recovery and replay.
-- Status: DONE 2026-11-25. Product Owner reported Compile, A3-01..09 Runtime Test and latest no-trade Grid Regression PASS; CTO Code Review APPROVED; Product Owner confirmed closure and Trello Card moved to Done. WP-05B was the next dependency and is now formally DONE (2026-11-26); WP-05C is the next dependency and remains unauthorized pending its own fresh baseline and explicit PO authorization.
+- Status: DONE 2026-11-25. Product Owner reported Compile, A3-01..09 Runtime Test and latest no-trade Grid Regression PASS; CTO Code Review APPROVED; Product Owner confirmed closure and Trello Card moved to Done. WP-05B was the next dependency and is now formally DONE (2026-11-26); WP-05C was subsequently completed and closed on 2026-11-27. WP-05A/B/C are all closed; the current project milestone is WP-06 (see `../WP-06/README.md`).
 
 ## Workflow Gates
 

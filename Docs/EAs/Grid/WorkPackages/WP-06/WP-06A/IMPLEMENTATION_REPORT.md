@@ -30,7 +30,7 @@ Implementer: **Freebuff**
 | `Include/BotTrade/Grid/GridEntryMappingReducer.mqh` | modified | Fixed Lot projection, migration replay, STATE v2, legacy v1 read |
 | `Include/BotTrade/Grid/GridBootstrapRecovery.mqh` | **new** | WP-06A bootstrap/recovery adapter (no-trade) |
 | `Experts/TGK/TGK_GridV1.mq5` | **new** | Production EA entry point |
-| `Experts/TGK/Tests/Grids/test_grid_bootstrap_recovery.mq5` | **new** | A-01..A-26 no-trade tests |
+| `Experts/TGK/Tests/Grids/test_grid_bootstrap_recovery.mq5` | **new** | A-01..A-27 no-trade tests |
 | `Experts/TGK/Tests/Grids/test_grid_entry_mapping_snapshot.mq5` | modified | ปรับ A3-08 ให้ตรง STATE payload v2 (remediation หลัง PO test, ดู §10) |
 | `Docs/EAs/Grid/WorkPackages/WP-06/WP-06A/IMPLEMENTATION_REPORT.md` | **new** | รายงานนี้ |
 
@@ -286,4 +286,4 @@ Result: 0 errors, 0 warnings, 8130 ms elapsed, cpu='X64 Regular'
   - `Experts/TGK/Tests/Grids/test_grid_open_position_reconciliation.mq5`
   - `Experts/TGK/Tests/Grids/test_grid_runtime_restoration.mq5`
   - `Experts/TGK/Tests/Grids/test_grid_entry_mapping_storage.mq5`
-- MT5 execution of A-27 plus the full no-trade Grid Regression suite is still required from the Product Owner. No runtime pass is claimed here.
+- Product Owner reported on 2026-11-30 that A-27, the WP-06A suite, affected persistence tests and the full no-trade Grid Regression suite all PASS in MetaEditor/MT5. This is user-reported runtime evidence; the CTO did not run MetaEditor/MT5.

@@ -1,7 +1,7 @@
 # WP-06 — Design Decisions / Open Questions
 
 อัปเดต: 2026-11-30
-สถานะ: WP-06A implementation authorized (Freebuff) after D-06-04 schema amendment approval; WP-06B–E remain unauthorized.
+สถานะ: WP-06A DONE (2026-11-30; PO-reported Compile/Runtime PASS; CTO Formal Review APPROVED). WP-06B เป็นขั้นถัดไปสำหรับ Planning แต่ Implementation ยังไม่อนุญาต; WP-06C–E ยังไม่อนุญาต.
 
 ## Confirmed Product Constraints
 - Goal: operational functional Grid V1 in MT5 Strategy Tester before Demo.
@@ -74,7 +74,7 @@
 - WP-06E: focused integrated Tester scenarios, exact configuration verification and reproducibility package.
 
 ## Execution / Approval Boundary
-- Design contracts finalized. WP-06A implementation is authorized (Freebuff) after PO approval of the D-06-04 canonical schema amendment on 2026-11-30; WP-06B–E remain unauthorized.
+- Design contracts finalized. WP-06A is Done after Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30. WP-06B is the next planning item; its implementation remains unauthorized. WP-06C–E also remain unauthorized.
 - Each WP needs its own implementation authorization and fresh no-trade Grid Regression PASS.
 - Implementation/User Verification/CTO Review remain sequential one WP at a time.
 - No Demo/Live requests; no commit/push without explicit approval.

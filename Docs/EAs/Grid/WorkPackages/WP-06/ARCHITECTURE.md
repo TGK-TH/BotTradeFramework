@@ -1,6 +1,6 @@
 # WP-06 — Production EA Integration Architecture
 
-สถานะ: WP-06A implementation authorized (Freebuff); WP-06B–E remain design-only and unauthorized.
+สถานะ: WP-06A DONE (2026-11-30; PO-reported tests PASS; CTO Review APPROVED); WP-06B next planning item, implementation unauthorized; WP-06C–E unauthorized.
 อัปเดต: 2026-11-30
 
 ## 1. Runtime Composition
@@ -92,4 +92,4 @@ Instance ID, Symbol, Magic, lifecycle/gate state, Config Epoch, Request ID/type,
 - D-06-04 canonical config authority + Fixed Lot persistence/migration: Product Owner approved; WP-06A owns the schema amendment, dedicated migration record, Reducer projection and Snapshot compatibility. Migration preserves Config Epoch; WP-06C consumes the resulting canonical Fixed Lot API and may extend storage only for D-06-03.
 - D-06-05 exact Hedging Tester execution contract: WP-06E verifies the declared configuration; multiple Position IDs per Request stops acceptance.
 - D-06-06 genuine EA/Terminal restart proof: separate research/validation card, not WP-06E claim or implementation prerequisite.
-- WP-06A implementation is authorized (Freebuff); WP-06B–E remain design-only and unauthorized. Each subsequent WP requires separate PO authorization.
+- WP-06A is Done (Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30). WP-06B is next for planning; implementation remains unauthorized. WP-06C–E remain unauthorized and each WP requires separate PO implementation authorization.

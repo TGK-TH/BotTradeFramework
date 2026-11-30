@@ -472,3 +472,19 @@ Static Review: 17 unique IDs; delimiters, newline, whitespace และ no-tradi
 ## นโยบาย Regression Test
 
 ก่อนเริ่มพัฒนาหรือ Refactor Grid feature ให้ระบุ Regression Tests ที่เกี่ยวข้องและรันก่อนแก้โค้ด หากพฤติกรรมที่กำลังจะเปลี่ยนยังไม่มี Test รองรับ ให้ตกลงและเพิ่ม Test ก่อนหรือเป็นส่วนหนึ่งของงานตามขอบเขตที่อนุมัติ
+
+## WP-06A — Production EA Bootstrap & Recovery Gate (Done 2026-11-30)
+
+Test EA: `Experts/TGK/Tests/Grids/test_grid_bootstrap_recovery.mq5` — no Trade Requests; **A-01..A-27** ครอบคลุม Input/Symbol validation, canonical recovery, Fixed Lot migration/schema compatibility, Lifecycle mirror validation, fresh/restored instance behavior, stable Position reconciliation gate และ CR-01 migration-key recovery หลัง Config Epoch เปลี่ยน
+
+CR-01 / A-27 เพิ่มกรณี legacy Fixed Lot migration ที่ Config Epoch 1 → `RESET_COMMITTED` เป็น Epoch 2 → Snapshot export/rotation/restart/restore → identical old-source migration replay ต้อง idempotent และ conflicting replay ต้อง fail closed. Fixed Lot และ immutable migration key ต้องคงเดิมหลัง restore.
+
+**ผล Compile (หลักฐานหลัง remediation):** ผู้ใช้รายงาน MetaEditor compile ผ่าน 7 affected MQL5 programs โดยแต่ละโปรแกรม 0 errors / 0 warnings; รายชื่ออยู่ใน [WP-06A CODE_REVIEW](../WorkPackages/WP-06/WP-06A/CODE_REVIEW.md). Earlier implementer compile sweep ครอบคลุม 25 affected Grid programs, 0 errors / 0 warnings ตาม Implementation Report.
+
+**ผล Runtime (ผู้ใช้รายงาน 2026-11-30): PASS** — ผู้ใช้ยืนยัน WP-06A tests ทั้งหมด รวม A-27, affected persistence tests และ full no-trade Grid Regression suite ผ่านทั้งหมดใน MetaEditor/MT5. Assistant ไม่ได้รัน MetaEditor/MT5 เอง. CTO Formal Code Review = APPROVED; ดู [IMPLEMENTATION_REPORT](../WorkPackages/WP-06/WP-06A/IMPLEMENTATION_REPORT.md) และ [CODE_REVIEW](../WorkPackages/WP-06/WP-06A/CODE_REVIEW.md).
+
+**ขอบเขตที่ยังไม่พิสูจน์:** WP-06A ไม่ได้ implement WP-06B Deal Intake/Association; unresolved Request/Order/Deal evidence ยังคง gated. ไม่ได้พิสูจน์ SELL/partial fills/True Terminal Restart/crash durability หรือ Demo/Live behavior. D-06-06 ยังคงแยกเป็น research.
+
+**Test inventory ณ 2026-11-30:** ตรวจ Directory จริงพบ 25 `.mq5` files ใน `Experts/TGK/Tests/Grids/` (รวม no-trade tests, `test_grid_trade_event_probe.mq5` และ Demo Integration test); จำนวนไฟล์ไม่ใช่จำนวน Test IDs. ก่อนจัดชุด Regression ใหม่ให้ตรวจรายการไฟล์จริงเสมอ.
+
+**สถานะถัดไป:** WP-06B เป็นขั้นถัดไปสำหรับ Planning; Implementation ยังไม่อนุญาตจนกว่า Product Owner จะอนุมัติแยกต่างหาก.

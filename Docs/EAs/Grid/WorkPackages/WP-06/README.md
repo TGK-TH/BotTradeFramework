@@ -1,7 +1,7 @@
 # WP-06 — Grid V1 Production EA / Strategy Tester Integration
 
 อัปเดต: 2026-11-30
-สถานะ: WP-06A implementation authorized (Freebuff; D-06-04 canonical schema amendment approved 2026-11-30); WP-06B–E design finalized but implementation not authorized.
+สถานะ: WP-06A DONE (2026-11-30; Product Owner-reported Compile/Runtime PASS; CTO Formal Code Review APPROVED). WP-06B เป็นขั้นถัดไปสำหรับ Design/Planning; Implementation ยังไม่อนุญาต. WP-06C–E ยังไม่อนุญาตเช่นกัน.
 
 ## เป้าหมาย
 เชื่อม Grid components ที่ผ่าน Unit/Component Tests ให้เป็น Production Grid V1 EA และพิสูจน์ functional lifecycle ใน MT5 Strategy Tester ภายใต้ Hedging configuration ที่ระบุชัดเจน
@@ -25,12 +25,12 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 
 ## Current Source Findings
 - Reusable components exist for Identity, Lifecycle, Runtime Orchestration, Level Engine/Coordinator, Entry Policy/Resolver/Adapter/Pipeline, Mapping Reducer/Snapshot Storage, Runtime Restoration and Open Positions Reconciliation.
-- No Production Grid V1 EA shell/event loop or production OnTradeTransaction correlation bridge exists under `Experts/TGK`.
+- WP-06A added `Experts/TGK/TGK_GridV1.mq5` as the Production EA entry point and bootstrap/recovery shell. The full serialized event/deal correlation bridge (`OnTradeTransaction` intake + exact Order→Deal association) remains WP-06B and is not implemented.
 - WP-05C consumes durable Deal Association evidence; it does not discover Entry Deals or create Deal Associations.
 - Coordinator UpdatePrice selects candidate; Reconcile consumes Position/Close facts. Entry Pipeline is Candidate → Resolver/Policy/Adapter.
 - Initial Anchor requires a pre-configuration Intent and a single atomic canonical Bootstrap commit.
 - Existing `CTGKGridOrderExecutionAdapter` is a reset/close adapter, not a general TP manager; TP management needs a separately scoped Position modification port/manager.
-- Canonical Mapping Reducer Snapshot/Journal is the intended trading configuration/geometry authority; the current source schema still lacks Fixed Lot. WP-06A's approved D-06-04 amendment adds it to that same Reducer + Journal + Snapshot; Lifecycle persists orchestration/reset metadata only.
+- Canonical Mapping Reducer Snapshot/Journal is the trading configuration/geometry authority. The pre-WP-06A schema lacked Fixed Lot; WP-06A has now added it through the approved D-06-04 amendment in the same Reducer + Journal + Snapshot. Lifecycle persists orchestration/reset metadata only.
 
 ## Approved Product Contracts
 ### Inputs and boundaries
@@ -69,7 +69,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 - Multi-Position-per-Request architecture remains deferred until after Strategy Tester validation and before broker Demo: [Trello #16](https://trello.com/c/Q9l3YpRF/16-arch-support-multiple-positions-per-grid-level-entry-request).
 
 ## Safety / Workflow
-- WP-06A implementation is authorized and In Progress with Freebuff. WP-06B–E remain design-only and require separate Product Owner authorization at each WP boundary.
+- WP-06A is Done: Freebuff implementation, Product Owner-reported Compile/Runtime PASS (including A-27 and full no-trade Grid Regression), and CTO Formal Code Review APPROVED. WP-06B is next for planning; implementation is not authorized until explicit Product Owner approval. WP-06C–E likewise require separate approval at each WP boundary.
 - Before each implementation: fresh no-trade Grid Regression PASS + explicit Product Owner authorization + user-selected Implementer.
 - Unit Tests never send Trade Requests. Strategy Tester trading scenarios require separate explicit Product Owner approval.
 - No Demo/Live requests, no commit/push without explicit approval.
