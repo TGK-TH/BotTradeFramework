@@ -12,7 +12,7 @@ Updated: 2026-12-01
 
 ## WP-06C — DESIGN COMPLETE; WP-06C.1 IMPLEMENTATION AUTHORIZED (2026-12-01)
 - Product Owner explicitly authorized implementation of WP-06C.1 Initial Entry & Atomic Bootstrap (Trello #26) on 2026-12-01. This authorization applies only to C.1. WP-06C.2 (#27) remains unauthorized.
-- User selects and invokes the Implementer (Codex or Freebuff). ChatGPT must prepare a neutral handoff and must not choose/switch the agent or patch source code under the current role agreement.
+- Product Owner selected Freebuff as the Implementer on 2026-12-01. Freebuff is authorized for WP-06C.1 only. ChatGPT acts as CTO/Technical Lead and must not switch implementer or patch source code under the current role agreement.
 - Dedicated handoff files: `Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.1/SPEC.md`, `TEST_PLAN.md`, `IMPLEMENTATION_REPORT.md`. Trello #26 is In Progress with the implementation authorization and scope recorded.
 - Pre-change baseline: Product Owner reported all current Grid test files and full no-trade Grid Regression PASS after WP-06B CR-06 on 2026-12-01. Git working tree was clean before handoff preparation. No MQL5 source/test changes have been made for C.1.
 - C.1 scope: durable empty pre-config Snapshot sequence 0; immutable typed Initial Intent config snapshot; safe initial request outcomes/recovery; durable Type 8 no-fill resolution; finalized WP-06B Deal evidence; stable Position snapshot including POSITION_PRICE_OPEN; atomic Type 9 Bootstrap of captured config + actual Deal VWAP Anchor + geometry + Anchor Mapping + ACTIVE; v2 envelope with v1 backward reads; STATE v5.
