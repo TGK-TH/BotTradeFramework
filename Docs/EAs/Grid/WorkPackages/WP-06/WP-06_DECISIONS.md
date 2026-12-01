@@ -90,6 +90,14 @@
 - Keep the Entry Gate closed until an explicit recovery procedure resolves the condition. Existing evidence must remain available; no automatic retry or compensating trade is implied.
 - Rationale: preserve the approved hard-Bounds contract and avoid inventing geometry or taking an unapproved position-closing action.
 
+## D-06-10 — Manual Mapping Recovery Capability (Product Owner approved 2026-12-01)
+- Automatic Position Mapping remains the default. If it cannot safely resolve an owned Position because of orphan, ambiguity or conflict, enter Recovery Mode / Recovery Error, preserve all evidence and keep the Entry Gate closed.
+- WP-06 architecture must support a future user-assisted Manual Mapping resolver/UI without redesigning canonical Mapping persistence, Reducer, ownership validation or WP-05C reconciliation. UI and manual operation are deferred; WP-06C does not implement them.
+- Manual Mapping may only resolve a Position proven to belong to the exact current Grid Instance. It must never adopt Foreign Symbol/Magic, another Instance, manually opened/unowned or otherwise unproven Positions.
+- Automatic and future Manual proposals share the same validation and commit path: exact ownership; durable Request/Order/Deal association; Position Identifier/Ticket; volume; Position open-price vs Deal VWAP within one tick where applicable; valid target Level/Anchor; uniqueness/no conflict; and a fresh complete/stable snapshot revalidated at commit.
+- User confirmation authorizes only the proposed eligible association. Commit through the existing canonical `POSITION_MAPPING` Journal + Reducer path, append/flush before publication, idempotent replay and audit diagnostics. No parallel mapping store, direct mutation or validation bypass.
+- Entry Gate reopens only after durable Mapping and WP-05C fresh-snapshot reconciliation. If evidence cannot prove ownership or association, reject and remain in Recovery Error.
+
 ## WP-06 Contract Summary
 - WP-06A: canonical-first startup, D-06-04 Fixed Lot schema amendment + safe legacy migration (dedicated journal record, Reducer projection and versioned Snapshot compatibility), Lifecycle mirror validation, stable Position reconciliation and gate release.
 - WP-06C uses WP-06A Fixed Lot validation/normalization contracts. A fresh instance has no canonical Fixed Lot projection yet, so D-06-08 requires the validated Fixed Lot to be captured in the pre-config Initial Intent and promoted only by atomic Bootstrap. WP-06C must not reimplement D-06-04 legacy migration or create a parallel canonical store.

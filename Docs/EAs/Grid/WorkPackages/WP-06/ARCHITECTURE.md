@@ -82,14 +82,22 @@ No new Entry while an earlier Request is unresolved.
 ## 6. Failure / Safety
 Any invalid identity/config, storage fault, incomplete History, event overflow, conflicting Deal evidence, unstable snapshot, orphan owned Position, unsupported multiple Position Identifiers or protection failure closes new-entry gate. Do not adopt foreign Positions or guess mapping. Existing exposure must remain observable; only perform safe verified management. OnDeinit never closes positions or deletes committed state.
 
-## 7. Required Telemetry
+## 7. Manual Mapping Recovery Seam (D-06-10)
+- Automatic Mapping remains the default. An owned orphan, ambiguous association or conflict enters Recovery Mode / Recovery Error, preserves evidence and keeps the Entry Gate closed.
+- Architecture must permit a future user-assisted Manual Mapping resolver to propose an association for a Position proven to belong to the exact Grid Instance; UI/Recovery Tool is deferred.
+- Automatic and future Manual decisions share the same strict validator and canonical `POSITION_MAPPING` journal/Reducer commit path. Manual selection cannot bypass exact Symbol/Magic/Instance ownership, durable Request→Order→Deal evidence, Position Identifier/Ticket, volume, Position open-price vs Deal VWAP, target validity, uniqueness/conflict checks or fresh stable snapshot validation.
+- Revalidate immediately before commit; reject stale/ambiguous/unproven candidates. User confirmation is not permission to adopt Foreign, other-Instance or manually opened/unowned Positions.
+- Append/flush and idempotent replay remain mandatory. Entry Gate reopens only after durable Mapping and WP-05C fresh-snapshot reconciliation. No separate mapping database or direct in-memory mutation.
+
+## 9. Required Telemetry
 Instance ID, Symbol, Magic, lifecycle/gate state, Config Epoch, Request ID/type, Order/Deal Ticket (exact 64-bit), Position Identifier, Deal volume/price, candidate target, snapshot generation/base sequence, TP target/verification/retry state, reset state and explicit failure reason. Never convert identifiers through floating point.
 
-## 8. Decision Status
+## 10. Decision Status
 - D-06-01 TP behavior: Product Owner approved; WP-06D specifies verification/failure/retry.
 - D-06-02 Probe: CLOSED based on R-03, limited to observed BUY/single Deal and same-run recovery. Not SELL/partial-fill/True Restart proof.
 - D-06-03 Initial Intent + atomic Initial Bootstrap: Product Owner approved.
 - D-06-04 canonical config authority + Fixed Lot persistence/migration: Product Owner approved; WP-06A owns the schema amendment, dedicated migration record, Reducer projection and Snapshot compatibility. Migration preserves Config Epoch; WP-06C consumes the resulting canonical Fixed Lot API and may extend storage only for D-06-03.
 - D-06-05 exact Hedging Tester execution contract: WP-06E verifies the declared configuration; multiple Position IDs per Request stops acceptance.
 - D-06-06 genuine EA/Terminal restart proof: separate research/validation card, not WP-06E claim or implementation prerequisite.
+- D-06-10 Manual Mapping recovery capability: Product Owner approved 2026-12-01; Automatic Mapping first, future Manual resolver seam for provably owned Positions only, same validation and canonical durable Mapping path, UI deferred.
 - WP-06A/B are Done. WP-06B CR-01..CR-06 accepted; PO reports all current Grid tests PASS; 11 affected programs compile 0 errors/0 warnings; CTO Formal Code Review APPROVED (2026-12-01). WP-06C Design/Planning authorized 2026-12-01, but implementation still requires separate explicit PO authorization and a fresh no-trade Grid Regression PASS. WP-06D/E remain unauthorized and require separate approval.

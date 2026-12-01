@@ -4,7 +4,7 @@
 
 ## Preconditions
 - WP-06A/B interfaces and WP-05A/B/C contracts available.
-- D-06-03 Initial Intent/Bootstrap, D-06-04 configuration authority and D-06-08 request-time snapshot semantics approved.
+- D-06-03 Initial Intent/Bootstrap, D-06-04 configuration authority, D-06-08 request-time snapshot, D-06-09 slippage fail-closed and D-06-10 Manual Mapping recovery architecture approved.
 - Fresh no-trade Grid Regression baseline recorded before implementation.
 - Unit tests use Fake Execution/Event/History/Position/Storage ports; no Trade Requests.
 
@@ -62,6 +62,17 @@
 | C-48 | Restart with Initial Intent but no durable Execution Result | Recovery Error because send outcome is ambiguous; never resubmit automatically |
 
 | C-49 | Initial Deal VWAP is outside captured Bounds due to slippage | Recovery Error; preserve Deal/Position evidence; no Anchor/geometry promotion, Bounds shift, or automatic close; Entry Gate remains closed pending explicit recovery |
+
+| C-50 | Automatic Mapping encounters an owned orphan or ambiguous/conflicting association | Recovery Mode / Recovery Error; preserve evidence; Entry Gate remains closed; no guessed Mapping |
+| C-51 | Future Manual resolver proposes a Position without provable exact Instance ownership or durable Deal association | Shared validator rejects it; no Mapping or state mutation |
+| C-52 | Future Manual proposal targets Foreign Symbol/Magic, another Instance or manually opened/unowned Position | Reject even after explicit user selection; no adoption |
+| C-53 | Future Manual proposal is valid at selection time but stable Position evidence changes before commit | Commit-time revalidation rejects stale proposal; gate remains closed |
+| C-54 | Future Manual proposal conflicts with an existing Mapping, duplicates a Position Identifier or targets an invalid Level/Anchor | Reject; canonical state unchanged |
+| C-55 | Future Manual proposal passes shared validation and user explicitly confirms | Same canonical POSITION_MAPPING append/flush + Reducer transition is used; no parallel store or bypass |
+| C-56 | Durable Manual Mapping succeeds but WP-05C fresh-snapshot reconciliation fails | Keep Entry Gate closed; preserve durable mapping/evidence for recovery |
+| C-57 | Durable Manual Mapping and WP-05C fresh-snapshot reconciliation both pass | Entry Gate may reopen; replay is idempotent and mapping is auditable |
+
+These C-51..C-57 cases define future resolver compatibility/acceptance; they do not require a Manual Mapping UI or resolver implementation in WP-06C. Current WP-06C implementation tests must still prove C-50 fail-closed preservation and the shared validator/persistence seam is not coupled to an automatic-only source.
 
 ## Regression
 - Entry Adapter/Pipeline and accepted-request persistence

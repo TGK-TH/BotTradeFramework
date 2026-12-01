@@ -1,6 +1,6 @@
 # WP-06C — Initial Anchor & Grid Entry Runtime
 
-สถานะ: CTO Design / Planning IN PROGRESS — D-06-03 and D-06-08 Product Owner-approved; implementation NOT authorized
+สถานะ: CTO Design / Planning IN PROGRESS — D-06-03 and D-06-08..D-06-10 Product Owner-approved; implementation NOT authorized
 
 ## Objective
 เชื่อม Initial Entry และ normal Grid candidate flow เข้ากับ Entry Execution Pipeline เพื่อสร้าง Anchor จาก fill จริง และเปิด Position สำหรับ Grid Level ที่ eligible ภายใต้ contract หนึ่ง Request ต่อหนึ่ง Position Identifier
@@ -78,6 +78,18 @@ Initial Intent and Initial Bootstrap are distinct journal semantics. Do not emul
 - Append + flush the existing POSITION_MAPPING record, then ApplyCommittedRecord. Reducer already atomically creates Mapping + ACTIVE and clears the unresolved Request while validating finalized Deal count/Position Identifier/volume.
 - After durable Mapping, hydrate Coordinator from canonical Reducer projection and use WP-05C with a fresh Stable Snapshot to verify reconciliation and release the gate. Any post-commit failure keeps the gate closed and requires canonical replay/hydration.
 
+## Recovery Mapping Architecture — D-06-10 (Product Owner approved 2026-12-01)
+
+Automatic Position Mapping remains the default path. WP-06C must also preserve an architecture seam for a future Manual Mapping resolver so an owned Position that cannot be safely mapped automatically can be resolved by an explicit user decision without redesigning canonical persistence, Reducer, ownership validation or reconciliation.
+
+- If automatic mapping encounters an orphan, conflict or ambiguous association, enter Recovery Mode / Recovery Error, preserve all Deal/Order/Position evidence, and keep the Entry Gate closed. Never guess a mapping or silently adopt a Position.
+- A future UI or Recovery Tool may let the user propose an association between an eligible Position owned by this exact Grid Instance and its intended Request / Anchor / Grid Level. UI and manual operation are deferred; WP-06C does not implement them.
+- Manual Mapping is not Foreign Position adoption. The candidate must still be proven as owned by this Instance and pass the same shared validation as automatic mapping: exact Symbol, Magic and Instance ownership; durable exact Order→Deal association and Position Identifier; exact current Ticket; aggregate volume; `POSITION_PRICE_OPEN` vs Deal VWAP within one tick where applicable; uniqueness/no conflicting mapping; valid target Level/Anchor; and a fresh complete/stable snapshot.
+- Revalidate all evidence immediately before commit. If ownership, Deal association or uniqueness cannot be proven, reject the proposal and remain in Recovery Error. Symbol/Comment/price/time similarity alone is never sufficient.
+- An explicit user-confirmed mapping must use the same canonical `POSITION_MAPPING` journal record, Reducer transition, append/flush-before-publication, idempotent replay and audit/diagnostic path as Automatic Mapping. No separate mapping database, direct in-memory mutation or bypass is allowed.
+- The mapping decision source (Automatic vs future Manual resolver) must remain separate from the shared validation and persistence path. After durable mapping, WP-05C fresh-snapshot reconciliation must pass before the Entry Gate can reopen.
+- Unowned/manual trades, Foreign Symbol/Magic Positions, other-Instance Positions and any Position without sufficient ownership/Deal evidence remain ineligible even if selected by a user.
+
 ## Normal Grid Entry Contract
 - Each price evaluation obtains current executable-side quote and calls Coordinator UpdatePrice once.
 - Execute at most one selected candidate per price check; preserve current BUY-lowest / SELL-highest priority and existing activation/retrace rules.
@@ -116,6 +128,7 @@ Initial Intent and Initial Bootstrap are distinct journal semantics. Do not emul
 
 ### WP-06C.2 — Normal Entry Runtime & Position Mapping
 - Normal candidate runtime orchestration through existing Candidate → Resolver → Policy → Adapter path
+- Keep Mapping proposal source (Automatic now; future Manual resolver deferred) separate from shared ownership/evidence validation and canonical durable Mapping commit; no Manual Mapping UI or operation in WP-06C
 - Exact WP-06B completed-fill projection consumption
 - Stable Position confirmation and WP-05C reconciliation before Mapping/ACTIVE
 - Coordinator reconciliation and deferred candidate behavior
@@ -137,6 +150,7 @@ Implementation order is C.1 then C.2. Design/planning and test-plan preparation 
 - Normal entries use existing Candidate → Resolver → Policy → Adapter path.
 - At most one candidate per price check; priority and state transitions match existing Engine contract.
 - No duplicate request while unresolved; no premature ACTIVE.
+- Owned orphan/ambiguous/conflicting Position fails closed with evidence preserved; future Manual resolver can reuse the same validator and canonical commit path without redesign, but is not implemented here.
 - Event evidence and stable Position reconciliation precede next candidate evaluation.
 - Unit/fake-port tests + no-trade regression pass; CTO review APPROVED.
 

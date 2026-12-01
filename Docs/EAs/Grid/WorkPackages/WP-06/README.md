@@ -1,7 +1,7 @@
 # WP-06 — Grid V1 Production EA / Strategy Tester Integration
 
 อัปเดต: 2026-12-01
-สถานะ: WP-06A DONE (2026-11-30; Product Owner-reported Compile/Runtime PASS; CTO Formal Code Review APPROVED). WP-06B implementation, Product Owner-reported full Grid test PASS on final CR-06 source, and CTO Formal Code Review APPROVED (2026-12-01); CR-01..CR-06 accepted; 11 affected programs compile with 0 errors/0 warnings. WP-06B DONE within approved scope. WP-06C Design/Planning authorized on 2026-12-01; D-06-08 approved. WP-06C implementation remains NOT authorized. WP-06D/E require separate Product Owner authorization.
+สถานะ: WP-06A DONE (2026-11-30; Product Owner-reported Compile/Runtime PASS; CTO Formal Code Review APPROVED). WP-06B implementation, Product Owner-reported full Grid test PASS on final CR-06 source, and CTO Formal Code Review APPROVED (2026-12-01); CR-01..CR-06 accepted; 11 affected programs compile with 0 errors/0 warnings. WP-06B DONE within approved scope. WP-06C Design/Planning authorized on 2026-12-01; D-06-08, D-06-09 and D-06-10 approved. WP-06C implementation remains NOT authorized. WP-06D/E require separate Product Owner authorization.
 
 WP-06B documents: [IMPLEMENTATION_REPORT.md](WP-06B/IMPLEMENTATION_REPORT.md) · [CODE_REVIEW.md](WP-06B/CODE_REVIEW.md). Result: Product Owner-reported final Grid Regression PASS; CTO Formal Code Review APPROVED (2026-12-01). WP-06B complete; WP-06C Design/Planning is authorized, while WP-06C implementation requires separate Product Owner authorization.
 
@@ -43,7 +43,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 - Initial Anchor = actual Deal fill (volume-weighted if partial Deals share one Position Identifier).
 - Outside Bounds blocks new entries only; existing Position management continues.
 - Current mapping contract: one Entry Request : one Position Identifier. Multiple identifiers or overfill => fail closed.
-- No foreign/manual/other-instance adoption or modification.
+- No foreign/other-instance/manual-unowned Position adoption or modification. D-06-10 requires a future Manual Mapping recovery seam for a system-owned Position that Automatic Mapping cannot resolve; the UI is deferred and must use the same ownership/evidence validation and canonical durable Mapping path.
 
 ### TP (D-06-01)
 - TP per Position, not Basket TP.

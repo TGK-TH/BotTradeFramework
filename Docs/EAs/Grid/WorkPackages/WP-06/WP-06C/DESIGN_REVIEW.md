@@ -1,7 +1,7 @@
 # WP-06C — CTO Design Review
 
 วันที่: 2026-12-01
-สถานะ: DESIGN IN PROGRESS — D-06-03 and D-06-08 PO-approved; implementation NOT authorized
+สถานะ: DESIGN IN PROGRESS — D-06-03 and D-06-08..D-06-10 PO-approved; implementation NOT authorized
 
 ## 1. Review Scope and Evidence
 
@@ -165,7 +165,23 @@ The Product Owner approved the CTO recommendation:
 
 This decision resolves OQ-06C-01 and unblocks the C.1 design contract and Test C-49. It does not authorize WP-06C implementation.
 
-## 8. Safety and Validation Boundaries
+## 8. Manual Mapping Recovery Architecture — D-06-10 (PO-approved 2026-12-01)
+
+The earlier Product Owner agreement requires the architecture to support future user-assisted Manual Mapping if Automatic Mapping cannot resolve a Position. Current WP-06C scope remains Automatic Mapping first; no UI/Recovery Tool or manual-operation workflow is implemented in this WP.
+
+### Required architecture contract
+- Automatic Mapping is the default resolver. An owned orphan, ambiguous association or mapping conflict transitions to Recovery Mode / Recovery Error, preserves all evidence and keeps the Entry Gate closed.
+- Provide a resolver seam so a future Manual Mapping source can propose a candidate association without owning or bypassing validation, persistence, Reducer state or reconciliation.
+- The user may only select an eligible Position proven to belong to the exact current Grid Instance. Manual selection cannot adopt Foreign, other-Instance, manually opened/unowned or otherwise unproven Positions.
+- Both Automatic and future Manual decisions pass one shared validator: exact Instance ownership (Symbol + Magic + available Instance evidence), durable exact Request/Order/Deal association, Position Identifier and current Ticket, aggregate volume, `POSITION_PRICE_OPEN` vs Deal VWAP within one Symbol tick where applicable, target Level/Anchor validity, uniqueness and absence of conflicting mapping, and a fresh complete/stable Position snapshot.
+- Revalidate against a fresh snapshot at commit time. If evidence is missing, stale, ambiguous or contradictory, reject and remain in Recovery Error.
+- User confirmation is an explicit authorization of the proposed association, not a bypass. The accepted mapping must be committed through the existing canonical `POSITION_MAPPING` journal + Reducer path, append/flush before publication, with idempotent replay and auditable diagnostics. No second mapping store or direct in-memory mutation.
+- Entry Gate reopens only after durable Mapping and WP-05C reconciliation using a fresh complete/stable snapshot.
+
+### Scope boundary
+The UI/Recovery Tool, operator experience and any manual handling of Positions without provable Instance ownership are deferred. D-06-10 is an architecture compatibility requirement, not authorization to implement Manual Mapping now and not a change to the current one-Request : one-Position-Identifier limit.
+
+## 9. Safety and Validation Boundaries
 - No Trade Requests in Unit Tests.
 - No Strategy Tester trading execution is included in WP-06C; that belongs to separately authorized WP-06E.
 - No Demo/Live.
