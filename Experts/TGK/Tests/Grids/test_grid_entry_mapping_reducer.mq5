@@ -70,9 +70,19 @@ void AddMappedPosition(
     sequence++,
     TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
     StringFormat(
-      "v1|%s|%s|%s|0.01",
+      "v2|DEAL_ASSOCIATION|%s|%s|%s|%s|XAUUSD|710001|IN|BUY|0.01|4000.0|1700000000000",
       request_id,
+      order_ticket,
       deal_ticket,
+      position_identifier));
+  AddRecord(
+    records,
+    sequence++,
+    TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED,
+    StringFormat(
+      "v1|ENTRY_ORDER_FINALIZED|%s|%s|FILLED|%s|1|0.01|4000.0|FILLED|1700000000000",
+      request_id,
+      order_ticket,
       position_identifier));
   AddRecord(
     records,
@@ -104,12 +114,17 @@ void AddFilledLevelRequest(STGKGridMappingJournalRecord &records[])
     records,
     sequence++,
     TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
-    "v1|REQ-001|9007199254740997|18446744073709551613|0.04");
+    "v2|DEAL_ASSOCIATION|REQ-001|9007199254740995|9007199254740997|18446744073709551613|XAUUSD|710001|IN|BUY|0.04|4000.0|1700000000000");
   AddRecord(
     records,
     sequence++,
     TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
-    "v1|REQ-001|9007199254740998|18446744073709551613|0.06");
+    "v2|DEAL_ASSOCIATION|REQ-001|9007199254740995|9007199254740998|18446744073709551613|XAUUSD|710001|IN|BUY|0.06|4010.0|1700000000001");
+  AddRecord(
+    records,
+    sequence++,
+    TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED,
+    "v1|ENTRY_ORDER_FINALIZED|REQ-001|9007199254740995|FILLED|18446744073709551613|2|0.1|4006.0|FILLED|1700000000001");
   AddRecord(
     records,
     sequence++,
@@ -223,12 +238,12 @@ int OnInit()
     "replay valid event stream",
     reducer.Replay(records, ArraySize(records)));
 
-  Tests.AssertEqualLong("last sequence", reducer.LastSequence(), 7);
+  Tests.AssertEqualLong("last sequence", reducer.LastSequence(), 8);
   Tests.AssertEqualInt("one active Position", reducer.PositionCount(), 1);
   Tests.AssertEqualInt(
-    "Deal Associations pruned after confirmed Position Mapping",
+    "finalized Deal Associations retained after Position Mapping",
     reducer.DealCount(),
-    0);
+    2);
   Tests.AssertFalse("confirmed mapping resolves Entry Request", reducer.HasUnresolvedRequest());
   Tests.AssertEqualString(
     "large Position Identifier preserved",
@@ -246,12 +261,12 @@ int OnInit()
 
   AddRecord(
     records,
-    8,
+    9,
     TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
     "v1|POSITION_TICKET|18446744073709551613|18446744073709551610");
   STGKGridMappingJournalRecord ticket_records[];
-  ArrayResize(ticket_records, 8);
-  for(int i = 0; i < 8; i++)
+  ArrayResize(ticket_records, 9);
+  for(int i = 0; i < 9; i++)
     ticket_records[i] = records[i];
 
   CTGKGridEntryMappingReducer ticket_reducer;
@@ -274,13 +289,13 @@ int OnInit()
   Tests.BeginTest("Partial close retains Mapping; legacy full close prunes Mapping and normalizes state");
   AddRecord(
     records,
-    9,
+    10,
     TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
     "v1|POSITION_VOLUME|18446744073709551613|0.04");
 
   STGKGridMappingJournalRecord partial_records[];
-  ArrayResize(partial_records, 9);
-  for(int i = 0; i < 9; i++)
+  ArrayResize(partial_records, 10);
+  for(int i = 0; i < 10; i++)
     partial_records[i] = records[i];
 
   CTGKGridEntryMappingReducer partial_reducer;
@@ -299,7 +314,7 @@ int OnInit()
 
   AddRecord(
     records,
-    10,
+    11,
     TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
     "v1|POSITION_CLOSED|18446744073709551613|TP|WAIT_RETURN");
 
@@ -319,7 +334,7 @@ int OnInit()
 
   AddRecord(
     records,
-    11,
+    12,
     TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
     "v1|RESET_COMMITTED|2|SELL|2.0|3800.0|4200.0|4000.0|201");
   CTGKGridEntryMappingReducer reset_after_close_reducer;
@@ -561,14 +576,14 @@ int OnInit()
     sequence_reducer.Replay(sequence_records, ArraySize(sequence_records)));
   Tests.EndTest();
 
-  Tests.BeginTest("Deal Association capacity accepts 100 and rejects 101 without truncation");
+  Tests.BeginTest("Deal Association capacity accepts 256 and rejects 257 without truncation");
   STGKGridMappingJournalRecord deal_capacity_records[];
   AddBaseConfiguration(deal_capacity_records);
   AddRecord(
     deal_capacity_records,
     3,
     TGK_GRID_MAPPING_RECORD_ENTRY_INTENT,
-    "v1|REQ-DEAL-CAP|XAUUSD|710001|BUY|LEVEL|1|2.0|1|UT-INSTANCE");
+    "v1|REQ-DEAL-CAP|XAUUSD|710001|BUY|LEVEL|1|3.0|1|UT-INSTANCE");
   AddRecord(
     deal_capacity_records,
     4,
@@ -590,14 +605,14 @@ int OnInit()
     "initialize Deal capacity reducer",
     deal_capacity_reducer.Initialize("XAUUSD", 710001, "UT-INSTANCE"));
   Tests.AssertTrue(
-    "exactly 100 Deal Associations are accepted",
+    "exactly 256 Deal Associations are accepted",
     deal_capacity_reducer.Replay(
       deal_capacity_records,
       ArraySize(deal_capacity_records)));
   Tests.AssertEqualInt(
-    "all 100 Deal Associations are retained",
+    "all 256 Deal Associations are retained",
     deal_capacity_reducer.DealCount(),
-    100);
+    TGK_GRID_MAPPING_MAX_DEALS_PER_REQUEST);
 
   AddRecord(
     deal_capacity_records,
@@ -609,7 +624,7 @@ int OnInit()
     "initialize Deal overflow reducer",
     deal_overflow_reducer.Initialize("XAUUSD", 710001, "UT-INSTANCE"));
   Tests.AssertFalse(
-    "101st Deal Association is rejected",
+    "257th Deal Association is rejected",
     deal_overflow_reducer.Replay(
       deal_capacity_records,
       ArraySize(deal_capacity_records)));
@@ -618,9 +633,9 @@ int OnInit()
     (int)deal_overflow_reducer.RecoveryStatus(),
     (int)TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR);
   Tests.AssertEqualInt(
-    "prior 100 Deal Associations remain intact",
+    "prior 256 Deal Associations remain intact",
     deal_overflow_reducer.DealCount(),
-    100);
+    TGK_GRID_MAPPING_MAX_DEALS_PER_REQUEST);
   Tests.EndTest();
 
   Tests.BeginTest("Grid configuration rejects more than 1,000 Levels");
@@ -716,11 +731,26 @@ int OnInit()
   Tests.AssertTrue(
     "serialize all 1,000 active Position Mappings",
     position_capacity_reducer.ExportSnapshot(position_snapshot_payload));
-  string position_overflow_payload = position_snapshot_payload;
-  int position_count_replacements = StringReplace(
-    position_overflow_payload,
-    "|1000|1000|0|1000|999",
-    "|1000|1000|0|1001|999");
+  string position_overflow_payload = "";
+  string position_snapshot_fields[];
+  int position_snapshot_field_count = StringSplit(
+    position_snapshot_payload,
+    '|',
+    position_snapshot_fields);
+  int position_count_replacements = 0;
+  if(position_snapshot_field_count > 15 &&
+     position_snapshot_fields[15] == "1000")
+  {
+    position_snapshot_fields[15] = "1001";
+    position_overflow_payload = position_snapshot_fields[0];
+    for(int field_index = 1;
+        field_index < position_snapshot_field_count;
+        field_index++)
+    {
+      position_overflow_payload += "|" + position_snapshot_fields[field_index];
+    }
+    position_count_replacements = 1;
+  }
   Tests.AssertEqualInt(
     "change Snapshot Position count to the rejected 1,001 boundary",
     position_count_replacements,
@@ -1277,7 +1307,7 @@ int OnInit()
     anchor_activation_records,
     5,
     TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
-    "v1|REQ-A-ANCHOR|7000002|7000003|0.01");
+    "v2|DEAL_ASSOCIATION|REQ-A-ANCHOR|7000001|7000002|7000003|XAUUSD|710001|IN|BUY|0.01|4000.0|1700000000000");
 
   CTGKGridEntryMappingReducer anchor_deal_reducer;
   Tests.AssertTrue(
@@ -1303,6 +1333,11 @@ int OnInit()
   AddRecord(
     anchor_activation_records,
     6,
+    TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED,
+    "v1|ENTRY_ORDER_FINALIZED|REQ-A-ANCHOR|7000001|FILLED|7000003|1|0.01|4000.0|FILLED|1700000000000");
+  AddRecord(
+    anchor_activation_records,
+    7,
     TGK_GRID_MAPPING_RECORD_POSITION_MAPPING,
     "v1|REQ-A-ANCHOR|XAUUSD|710001|ANCHOR|-1|7000003|7000004|0.01|1|UT-INSTANCE");
 
@@ -2278,7 +2313,12 @@ int OnInit()
     activation_records,
     ArraySize(activation_records) + 1,
     TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
-    "v1|REQ-REANCHOR|2009981|3009981|0.01");
+    "v2|DEAL_ASSOCIATION|REQ-REANCHOR|1009981|2009981|3009981|XAUUSD|710001|IN|BUY|0.01|4000.0|1700000000000");
+  AddRecord(
+    activation_records,
+    ArraySize(activation_records) + 1,
+    TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED,
+    "v1|ENTRY_ORDER_FINALIZED|REQ-REANCHOR|1009981|FILLED|3009981|1|0.01|4000.0|FILLED|1700000000000");
   AddRecord(
     activation_records,
     ArraySize(activation_records) + 1,
@@ -2562,6 +2602,8 @@ int OnInit()
   Tests.BeginTest("CR-04 a rejected Batch rolls back every sub-event");
   STGKGridMappingJournalRecord rollback_records[];
   BuildBatchFixture(rollback_records);
+  long rollback_committed_sequence =
+    rollback_records[ArraySize(rollback_records) - 1].sequence;
 
   CTGKGridEntryMappingReducer rollback_reducer;
   Tests.AssertTrue(
@@ -2570,7 +2612,10 @@ int OnInit()
   Tests.AssertTrue(
     "replay the batch fixture",
     rollback_reducer.Replay(rollback_records, ArraySize(rollback_records)));
-  Tests.AssertEqualLong("fixture Sequence", rollback_reducer.LastSequence(), 10);
+  Tests.AssertEqualLong(
+    "fixture Sequence",
+    rollback_reducer.LastSequence(),
+    rollback_committed_sequence);
 
   // The first sub-event is legal and would change the Volume; the second is
   // rejected, so the whole Batch must be rolled back.
@@ -2599,7 +2644,7 @@ int OnInit()
   Tests.AssertEqualLong(
     "the Sequence did not advance",
     rollback_reducer.LastSequence(),
-    10);
+    rollback_committed_sequence);
   Tests.AssertEqualInt(
     "the Reducer stays healthy after a clean rollback",
     (int)rollback_reducer.RecoveryStatus(),
@@ -2609,6 +2654,8 @@ int OnInit()
   Tests.BeginTest("CR-04 a failed rollback fails the Reducer closed");
   STGKGridMappingJournalRecord restore_records[];
   BuildBatchFixture(restore_records);
+  long restore_committed_sequence =
+    restore_records[ArraySize(restore_records) - 1].sequence;
 
   CTGKGridEntryMappingReducer restore_reducer;
   Tests.AssertTrue(
@@ -2633,7 +2680,7 @@ int OnInit()
   Tests.AssertEqualLong(
     "the Sequence did not advance",
     restore_reducer.LastSequence(),
-    10);
+    restore_committed_sequence);
 
   // Every mutation and readiness path must refuse to serve the uncertain state.
   Tests.AssertFalse(
@@ -2674,7 +2721,7 @@ int OnInit()
   Tests.AssertEqualLong(
     "recovery restores the committed Sequence",
     restore_recovered.LastSequence(),
-    10);
+    restore_committed_sequence);
   Tests.EndTest();
 
   Tests.EndSuite();

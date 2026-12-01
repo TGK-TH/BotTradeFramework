@@ -1,6 +1,6 @@
 # WP-06 — Production EA Integration Architecture
 
-สถานะ: WP-06A DONE (2026-11-30; PO-reported tests PASS; CTO Review APPROVED); WP-06B CTO Design/Contract Sign-off APPROVED (2026-11-30; D-06-07 PO-approved), implementation unauthorized; WP-06C–E unauthorized.
+สถานะ: WP-06A DONE (2026-11-30; PO-reported tests PASS; CTO Review APPROVED); WP-06B CR-01..CR-03 remediation implemented, 11 affected programs compile PASS (0 errors/0 warnings); PO runtime verification/repeat CTO review pending; WP-06C–E unauthorized.
 อัปเดต: 2026-11-30
 
 ## 1. Runtime Composition
@@ -36,13 +36,13 @@ No Trade Request occurs during OnInit/OnDeinit.
 
 ## 3. Serialized Event Loop
 ### OnTradeTransaction
-- For relevant DEAL_ADD: enqueue exact 64-bit Deal Ticket / set dirty flag in bounded structure.
-- No History scan, Reducer mutation, Journal write, Mapping, Position scan or trade request inside callback.
-- Queue overflow sets explicit recovery-needed flag; never silently drop evidence.
+- For relevant DEAL_ADD: enqueue exact 64-bit Deal Ticket plus callback Order hint in preallocated bounded buffers.
+- Primary callback queue capacity is 128; a secondary overflow evidence buffer retains the next 128 events. Callback performs no History scan, Reducer mutation, Journal write, Mapping, Position scan, allocation or trade request.
+- When both buffers are full and another callback cannot be retained, mark overflow unrecoverable; the serialized worker enters Recovery Error without clearing either buffer.
 
 ### Serialized processing (outside callback)
-1. Process queued tickets and any bounded fallback for the single unresolved persisted Order.
-2. Correlate only exact `DEAL_ORDER == persisted Order Ticket`.
+1. Process every retained event from both buffers. Resolve actual `DEAL_ORDER` from exact Deal Ticket; callback Order hint is never authoritative. Events for another Order must match its finalized Request and complete retained Deal evidence, even while a different Request is unresolved or no Request is unresolved.
+2. Correlate current Request Deals only by exact `DEAL_ORDER == persisted Order Ticket`.
 3. Validate Request ID, Order/Deal tickets, Deal Entry/direction, Symbol, Magic, Position Identifier, positive volume and actual Deal Price.
 4. Aggregate partial Deals only for one Position Identifier and not above Requested Volume.
 5. Persist versioned Deal Associations idempotently. Identical replay is no-op; conflict is Recovery Error.
@@ -92,4 +92,4 @@ Instance ID, Symbol, Magic, lifecycle/gate state, Config Epoch, Request ID/type,
 - D-06-04 canonical config authority + Fixed Lot persistence/migration: Product Owner approved; WP-06A owns the schema amendment, dedicated migration record, Reducer projection and Snapshot compatibility. Migration preserves Config Epoch; WP-06C consumes the resulting canonical Fixed Lot API and may extend storage only for D-06-03.
 - D-06-05 exact Hedging Tester execution contract: WP-06E verifies the declared configuration; multiple Position IDs per Request stops acceptance.
 - D-06-06 genuine EA/Terminal restart proof: separate research/validation card, not WP-06E claim or implementation prerequisite.
-- WP-06A is Done (Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30). WP-06B is next for planning; implementation remains unauthorized. WP-06C–E remain unauthorized and each WP requires separate PO implementation authorization.
+- WP-06A is Done (Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30). WP-06B implementation is authorized; CR-01..CR-03 remediation is implemented and the 11-program MetaEditor compile gate passed. Product Owner runtime verification and repeat CTO review are pending. WP-06C–E remain unauthorized and each WP requires separate PO implementation authorization.

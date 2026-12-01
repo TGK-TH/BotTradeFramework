@@ -55,6 +55,11 @@ public:
     return true;
   }
 
+  virtual datetime ServerTime()
+  {
+    return (datetime)1700000000;
+  }
+
   virtual bool AppendRecord(
     ENUM_TGK_GRID_MAPPING_RECORD_TYPE record_type,
     const string payload
@@ -120,10 +125,10 @@ void AddConfiguration(STGKGridMappingJournalRecord &records[])
 
 // A committed configuration, a mapped Anchor, and its close record. The close
 // leaves the canonical Anchor at WAIT_ACTIVATION with no Position Mapping.
-// Usage: truncate to 5 records when the Anchor mapping must still be present.
+// Usage: truncate to 6 records when the Anchor mapping must still be present.
 void AddAnchorActivationRecords(STGKGridMappingJournalRecord &records[])
 {
-  ArrayResize(records, 6);
+  ArrayResize(records, 7);
 
   records[0].sequence = 1;
   records[0].record_type = TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
@@ -140,16 +145,22 @@ void AddAnchorActivationRecords(STGKGridMappingJournalRecord &records[])
 
   records[3].sequence = 4;
   records[3].record_type = TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION;
-  records[3].payload = "v1|REQ-CR01-ANCHOR|2009981|3009981|0.01";
+  records[3].payload =
+    "v2|DEAL_ASSOCIATION|REQ-CR01-ANCHOR|1009981|2009981|3009981|XAUUSD|710001|IN|BUY|0.01|4000.0|1700000000000";
 
   records[4].sequence = 5;
-  records[4].record_type = TGK_GRID_MAPPING_RECORD_POSITION_MAPPING;
+  records[4].record_type = TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED;
   records[4].payload =
-    "v1|REQ-CR01-ANCHOR|XAUUSD|710001|ANCHOR|-1|3009981|4009981|0.01|1|UT_INSTANCE";
+    "v1|ENTRY_ORDER_FINALIZED|REQ-CR01-ANCHOR|1009981|FILLED|3009981|1|0.01|4000.0|FILLED|1700000000000";
 
   records[5].sequence = 6;
-  records[5].record_type = TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
-  records[5].payload = "v1|POSITION_CLOSED|3009981|WAIT_ACTIVATION";
+  records[5].record_type = TGK_GRID_MAPPING_RECORD_POSITION_MAPPING;
+  records[5].payload =
+    "v1|REQ-CR01-ANCHOR|XAUUSD|710001|ANCHOR|-1|3009981|4009981|0.01|1|UT_INSTANCE";
+
+  records[6].sequence = 7;
+  records[6].record_type = TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
+  records[6].payload = "v1|POSITION_CLOSED|3009981|WAIT_ACTIVATION";
 }
 
 bool InitializeReducer(CTGKGridEntryMappingReducer &reducer)
@@ -410,7 +421,7 @@ void RunAnchorActivationRejectedWhenMappingExists()
   // unmapped Anchor that waits activation.
   STGKGridMappingJournalRecord records[];
   AddAnchorActivationRecords(records);
-  ArrayResize(records, 5);
+  ArrayResize(records, 6);
   bool mapped = reducer.Initialize("XAUUSD", 710001, "UT_INSTANCE") &&
                 reducer.Replay(records, ArraySize(records));
   long journal_sequence = reducer.LastSequence();
@@ -575,7 +586,7 @@ void RunAnchorActivationDuplicateRejected()
 // is exercised for the downward activation direction.
 void AddSellAnchorActivationRecords(STGKGridMappingJournalRecord &records[])
 {
-  ArrayResize(records, 6);
+  ArrayResize(records, 7);
 
   records[0].sequence = 1;
   records[0].record_type = TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
@@ -592,16 +603,22 @@ void AddSellAnchorActivationRecords(STGKGridMappingJournalRecord &records[])
 
   records[3].sequence = 4;
   records[3].record_type = TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION;
-  records[3].payload = "v1|REQ-CR03-ANCHOR|2009981|3009981|0.01";
+  records[3].payload =
+    "v2|DEAL_ASSOCIATION|REQ-CR03-ANCHOR|1009981|2009981|3009981|XAUUSD|710001|IN|SELL|0.01|4000.0|1700000000000";
 
   records[4].sequence = 5;
-  records[4].record_type = TGK_GRID_MAPPING_RECORD_POSITION_MAPPING;
+  records[4].record_type = TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED;
   records[4].payload =
-    "v1|REQ-CR03-ANCHOR|XAUUSD|710001|ANCHOR|-1|3009981|4009981|0.01|1|UT_INSTANCE";
+    "v1|ENTRY_ORDER_FINALIZED|REQ-CR03-ANCHOR|1009981|FILLED|3009981|1|0.01|4000.0|FILLED|1700000000000";
 
   records[5].sequence = 6;
-  records[5].record_type = TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
-  records[5].payload = "v1|POSITION_CLOSED|3009981|WAIT_ACTIVATION";
+  records[5].record_type = TGK_GRID_MAPPING_RECORD_POSITION_MAPPING;
+  records[5].payload =
+    "v1|REQ-CR03-ANCHOR|XAUUSD|710001|ANCHOR|-1|3009981|4009981|0.01|1|UT_INSTANCE";
+
+  records[6].sequence = 7;
+  records[6].record_type = TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
+  records[6].payload = "v1|POSITION_CLOSED|3009981|WAIT_ACTIVATION";
 }
 
 // Drives a SELL Anchor from ACTIVE to a pending WAIT_ACTIVATION -> READY
@@ -797,6 +814,30 @@ void RunSuccessfulBuy()
     outcome);
   Tests.AssertTrue("fixture ready and Execute succeeds", executed);
   Tests.AssertEqualString("call order intent, trade, result", port.call_order, "ITR");
+  string intent_fields[];
+  int intent_field_count = StringSplit(
+    port.intent_payload,
+    '|',
+    intent_fields);
+  Tests.AssertEqualInt(
+    "Entry Intent v3 carries the Request timestamp",
+    intent_field_count,
+    13);
+  if(intent_field_count == 13)
+  {
+    Tests.AssertEqualString(
+      "timestamped Entry Intent schema",
+      intent_fields[0],
+      "v3");
+    Tests.AssertEqualString(
+      "Request type is explicit",
+      intent_fields[11],
+      "ENTRY");
+    Tests.AssertEqualString(
+      "server Request time is persisted",
+      intent_fields[12],
+      "1700000000000");
+  }
   Tests.AssertEqualInt("trade seam called once", port.send_count, 1);
   Tests.AssertTrue("accepted request requires reconciliation", outcome.requires_reconciliation);
   Tests.AssertEqualString("outcome is DONE", outcome.execution_outcome, "DONE");

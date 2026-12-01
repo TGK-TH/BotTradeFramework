@@ -54,10 +54,18 @@ void BuildMappedReducerFixture(
     records,
     5,
     TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
-    "v1|REQ-SNAPSHOT-1|9007199254740997|18446744073709551613|0.10");
+    StringFormat(
+      "v2|DEAL_ASSOCIATION|REQ-SNAPSHOT-1|9007199254740995|9007199254740997|18446744073709551613|%s|%I64d|IN|BUY|0.10|4000.0|1700000000000",
+      symbol,
+      magic_number));
   AddReducerRecord(
     records,
     6,
+    TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED,
+    "v1|ENTRY_ORDER_FINALIZED|REQ-SNAPSHOT-1|9007199254740995|FILLED|18446744073709551613|1|0.1|4000.0|FILLED|1700000000000");
+  AddReducerRecord(
+    records,
+    7,
     TGK_GRID_MAPPING_RECORD_POSITION_MAPPING,
     StringFormat(
       "v1|REQ-SNAPSHOT-1|%s|%I64d|LEVEL|1|18446744073709551613|18446744073709551614|0.10|1|%s",
@@ -105,10 +113,15 @@ void BuildAnchorPersistenceFixture(
     records,
     5,
     TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
-    "v1|REQ-A3-ANCHOR|50005002|30005001|0.12");
+    "v2|DEAL_ASSOCIATION|REQ-A3-ANCHOR|50005001|50005002|30005001|XAUUSD|710001|IN|BUY|0.12|4000.0|1700000000000");
   AddReducerRecord(
     records,
     6,
+    TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED,
+    "v1|ENTRY_ORDER_FINALIZED|REQ-A3-ANCHOR|50005001|FILLED|30005001|1|0.12|4000.0|FILLED|1700000000000");
+  AddReducerRecord(
+    records,
+    7,
     TGK_GRID_MAPPING_RECORD_POSITION_MAPPING,
     StringFormat(
       "v1|REQ-A3-ANCHOR|%s|%I64d|ANCHOR|-1|30005001|40005001|0.12|1|%s",
@@ -119,7 +132,7 @@ void BuildAnchorPersistenceFixture(
   if(anchor_state == TGK_GRID_LEVEL_WAIT_ACTIVATION)
     AddReducerRecord(
       records,
-      7,
+      8,
       TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
       "v1|POSITION_CLOSED|30005001|WAIT_ACTIVATION");
 }
@@ -412,8 +425,8 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
     "A3-02 restored mapping is addressable by Anchor target",
     active_restored.TryGetPositionMapping(true, -1, restored_anchor_mapping));
   Tests.AssertTrue("A3-02 restored Anchor target has its Mapping", restored_anchor_mapping);
-  Tests.AssertEqualLong("A3-02 checkpoint", recovered_checkpoint, 6);
-  Tests.AssertEqualLong("A3-02 next sequence", recovered_next_sequence, 7);
+  Tests.AssertEqualLong("A3-02 checkpoint", recovered_checkpoint, 7);
+  Tests.AssertEqualLong("A3-02 next sequence", recovered_next_sequence, 8);
   Tests.AssertTrue("A3-02 clean ACTIVE storage", active_restart_storage.DeleteAllFilesForTest());
   Tests.EndTest();
 
@@ -472,7 +485,7 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
     TGK_GRID_LEVEL_WAIT_ACTIVATION,
     false,
     "A3-03 restored WAIT_ACTIVATION");
-  Tests.AssertEqualLong("A3-03 checkpoint", recovered_checkpoint, 7);
+  Tests.AssertEqualLong("A3-03 checkpoint", recovered_checkpoint, 8);
   Tests.AssertTrue("A3-03 clean Full Close storage", waiting_restart_storage.DeleteAllFilesForTest());
   Tests.EndTest();
 
@@ -524,10 +537,10 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
       recovered_records,
       recovered_record_count,
       recovered_next_sequence));
-  Tests.AssertEqualLong("A3-04 checkpoint remains close sequence", recovered_checkpoint, 7);
+  Tests.AssertEqualLong("A3-04 checkpoint remains close sequence", recovered_checkpoint, 8);
   Tests.AssertEqualInt("A3-04 one post-checkpoint event", recovered_record_count, 1);
-  Tests.AssertEqualLong("A3-04 READY event sequence is N+1", recovered_records[0].sequence, 8);
-  Tests.AssertEqualLong("A3-04 next sequence follows READY", recovered_next_sequence, 9);
+  Tests.AssertEqualLong("A3-04 READY event sequence is N+1", recovered_records[0].sequence, 9);
+  Tests.AssertEqualLong("A3-04 next sequence follows READY", recovered_next_sequence, 10);
   CTGKGridEntryMappingReducer activation_restored;
   Tests.AssertTrue(
     "A3-04 initialize activation Reducer",
@@ -543,7 +556,7 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
     TGK_GRID_LEVEL_READY,
     false,
     "A3-04 replayed READY");
-  Tests.AssertEqualLong("A3-04 Reducer last sequence", activation_restored.LastSequence(), 8);
+  Tests.AssertEqualLong("A3-04 Reducer last sequence", activation_restored.LastSequence(), 9);
 
   Tests.BeginTest("A3-05 Anchor lifecycle rotates and restarts on one generation");
   string ready_after_activation_payload;
@@ -558,7 +571,7 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
   Tests.AssertEqualLong(
     "A3-05 new checkpoint commits READY event",
     activation_restart_storage.CheckpointSequence(),
-    8);
+    9);
   Tests.AssertTrue(
     "A3-05 generation 2 Snapshot and Journal exist",
     FileIsExist(activation_restart_storage.FileStem() + "_snapshot_2.dat") &&
@@ -579,9 +592,9 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
       recovered_records,
       recovered_record_count,
       recovered_next_sequence));
-  Tests.AssertEqualLong("A3-05 rotated checkpoint", recovered_checkpoint, 8);
+  Tests.AssertEqualLong("A3-05 rotated checkpoint", recovered_checkpoint, 9);
   Tests.AssertEqualInt("A3-05 new Journal is empty", recovered_record_count, 0);
-  Tests.AssertEqualLong("A3-05 next sequence is checkpoint plus one", recovered_next_sequence, 9);
+  Tests.AssertEqualLong("A3-05 next sequence is checkpoint plus one", recovered_next_sequence, 10);
   CTGKGridEntryMappingReducer rotated_ready;
   Tests.AssertTrue(
     "A3-05 initialize rotated Reducer",
@@ -638,7 +651,7 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
       precommit_waiting_source.LastSequence()));
   STGKGridMappingJournalRecord precommit_activation[];
   ArrayResize(precommit_activation, 1);
-  precommit_activation[0].sequence = 8;
+  precommit_activation[0].sequence = precommit_waiting_source.LastSequence() + 1;
   precommit_activation[0].record_type = TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
   precommit_activation[0].payload = "v1|ANCHOR_STATE|1|READY";
   Tests.AssertTrue(
@@ -656,7 +669,9 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
   precommit_storage.SetFailurePointForTest(TGK_GRID_SNAPSHOT_FAIL_AFTER_GENERATION_VALIDATION);
   Tests.AssertFalse(
     "A3-06 injected pre-commit rotation fails",
-    precommit_storage.Rotate(precommit_candidate_payload, 8));
+    precommit_storage.Rotate(
+      precommit_candidate_payload,
+      precommit_candidate.LastSequence()));
   Tests.AssertEqualInt(
     "A3-06 failure enters MAINTENANCE_ERROR",
     (int)precommit_storage.RecoveryStatus(),
@@ -677,9 +692,9 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
       recovered_records,
       recovered_record_count,
       recovered_next_sequence));
-  Tests.AssertEqualLong("A3-06 old checkpoint is retained", recovered_checkpoint, 7);
+  Tests.AssertEqualLong("A3-06 old checkpoint is retained", recovered_checkpoint, 8);
   Tests.AssertEqualInt("A3-06 READY Journal tail is retained", recovered_record_count, 1);
-  Tests.AssertEqualLong("A3-06 Journal sequence remains eight", recovered_records[0].sequence, 8);
+  Tests.AssertEqualLong("A3-06 Journal sequence remains N+1", recovered_records[0].sequence, 9);
   Tests.AssertTrue(
     "A3-06 previous generation files remain after pre-commit failure",
     FileIsExist(precommit_restart.FileStem() + "_snapshot_1.dat") &&
@@ -748,7 +763,7 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
   Tests.AssertEqualLong(
     "A3-07 committed checkpoint advances",
     postcommit_storage.CheckpointSequence(),
-    6);
+    7);
   CTGKGridEntryMappingSnapshotStorage postcommit_restart;
   Tests.AssertTrue(
     "A3-07 restart repeats cleanup",
@@ -765,7 +780,7 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
       recovered_records,
       recovered_record_count,
       recovered_next_sequence));
-  Tests.AssertEqualLong("A3-07 committed checkpoint is six", recovered_checkpoint, 6);
+  Tests.AssertEqualLong("A3-07 committed checkpoint is seven", recovered_checkpoint, 7);
   Tests.AssertEqualInt("A3-07 committed Journal is empty", recovered_record_count, 0);
   Tests.AssertTrue(
     "A3-07 new generation is active after cleanup retry",
@@ -953,7 +968,7 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
     duplicate_reducer.Replay(recovered_records, recovered_record_count));
   STGKGridMappingJournalRecord duplicate_activation[];
   ArrayResize(duplicate_activation, 1);
-  duplicate_activation[0].sequence = 9;
+  duplicate_activation[0].sequence = recovered_next_sequence;
   duplicate_activation[0].record_type = TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
   duplicate_activation[0].payload = "v1|ANCHOR_STATE|1|READY";
   Tests.AssertFalse(
@@ -962,7 +977,7 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
   Tests.AssertEqualLong(
     "A3-09 rejected duplicate does not advance sequence",
     duplicate_reducer.LastSequence(),
-    8);
+    9);
   Tests.AssertEqualInt(
     "A3-09 rejected duplicate enters RECOVERY_ERROR",
     (int)duplicate_reducer.RecoveryStatus(),
@@ -989,7 +1004,7 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
       recovered_records,
       recovered_record_count,
       recovered_next_sequence));
-  Tests.AssertEqualLong("A3-09 checkpoint has no duplicate sequence", recovered_checkpoint, 8);
+  Tests.AssertEqualLong("A3-09 checkpoint has no duplicate sequence", recovered_checkpoint, 9);
   Tests.AssertEqualInt("A3-09 no duplicate Journal events", recovered_record_count, 0);
   CTGKGridEntryMappingReducer repeated_final_reducer;
   Tests.AssertTrue(
@@ -1126,9 +1141,10 @@ int OnInit()
     "source Snapshot includes every non-anchor Grid Level",
     source_reducer.LevelCount(),
     200);
-  Tests.AssertTrue(
-    "serialized snapshot contains no Deal Association history",
-    source_reducer.DealCount() == 0);
+  Tests.AssertEqualInt(
+    "serialized snapshot retains finalized Deal evidence",
+    source_reducer.DealCount(),
+    1);
 
   CTGKGridEntryMappingReducer restored_reducer;
   Tests.AssertTrue(
@@ -1145,7 +1161,7 @@ int OnInit()
     source_reducer.LastSequence());
   Tests.AssertEqualInt("restored active Position count", restored_reducer.PositionCount(), 1);
   Tests.AssertEqualInt("restored Grid Level State count", restored_reducer.LevelCount(), 200);
-  Tests.AssertEqualInt("restored Deal history count", restored_reducer.DealCount(), 0);
+  Tests.AssertEqualInt("restored finalized Deal evidence count", restored_reducer.DealCount(), 1);
   Tests.AssertEqualInt(
     "restored Level State remains ACTIVE",
     restored_reducer.LevelStateAt(1),

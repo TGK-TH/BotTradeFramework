@@ -460,18 +460,22 @@ private:
        fields[0] != "TGKJ")
       return false;
 
-    // Readers accept the legacy schema 1 envelope and schema 2.
+    // Readers accept the legacy schema 1, Fixed Lot schema 2 and the current
+    // Deal/finalization schema 3 envelope.
     long schema_version = StringToInteger(fields[1]);
     if((schema_version != TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION &&
+        schema_version != TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION &&
         schema_version != TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION) ||
        StringFormat("%d", (int)schema_version) != fields[1])
       return false;
 
-    // Only schema 2 may carry the Fixed Lot migration record.
-    int max_record_type = schema_version ==
-                            TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION
-                          ? (int)TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE
-                          : (int)TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION;
+    // Each schema keeps its own allowed record-type range.
+    int max_record_type = (int)TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
+    if(schema_version == TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION)
+      max_record_type = (int)TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION;
+    else if(schema_version == TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION)
+      max_record_type =
+        (int)TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED;
 
     long sequence = StringToInteger(fields[2]);
     int type = (int)StringToInteger(fields[3]);
@@ -1119,7 +1123,7 @@ private:
   bool IsValidRecordType(ENUM_TGK_GRID_MAPPING_RECORD_TYPE record_type)
   {
     return record_type >= TGK_GRID_MAPPING_RECORD_ENTRY_INTENT &&
-           record_type <= TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION;
+           record_type <= TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED;
   }
 
 public:
@@ -1290,6 +1294,22 @@ public:
     }
 
     m_recovery_status = TGK_GRID_MAPPING_STATUS_NORMAL;
+    return true;
+  }
+
+  // Read the in-memory next sequence without replaying the complete Journal.
+  // Serialized event workers may append several bounded records per cycle.
+  bool NextSequence(long &next_sequence)
+  {
+    next_sequence = 0;
+    if(!m_initialized ||
+       !m_has_committed_state ||
+       m_append_blocked ||
+       m_recovery_status == TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR ||
+       m_next_sequence <= 0)
+      return false;
+
+    next_sequence = m_next_sequence;
     return true;
   }
 

@@ -1,18 +1,20 @@
 #property strict
 #property version   "1.00"
-#property description "TGK Grid V1 production shell (WP-06A). Bootstrap and recovery gate only; it sends no Trade Requests."
+#property description "TGK Grid V1 production EA (WP-06A bootstrap + WP-06B deal correlation); no entry execution."
 
-// WP-06A Production EA entry point.
+// WP-06A / WP-06B Production EA entry point.
 //
 // Scope: chart Symbol only, canonical-first startup, D-06-04 Fixed Lot
-// migration, Lifecycle mirror validation, Runtime Hydration and the WP-05C
-// Reconciliation Gate. Entry execution (WP-06C), deal correlation (WP-06B),
-// TP/close/reset execution (WP-06D) and Tester E2E (WP-06E) are not implemented
-// here. OnInit, OnTick and OnDeinit never send, modify or close a trade and
-// never erase durable Grid state.
+// migration, Lifecycle mirror validation, Runtime Hydration, WP-05C
+// Reconciliation Gate, bounded OnTradeTransaction intake and serialized
+// exact-order Deal correlation. Entry execution (WP-06C), TP/close/reset
+// execution (WP-06D) and Tester E2E (WP-06E) are not implemented here.
+// OnInit, OnTick and OnDeinit never send, modify or close a trade and never
+// erase durable Grid state.
 
 #include <BotTrade/Grid/GridIdentity.mqh>
 #include <BotTrade/Grid/GridBootstrapRecovery.mqh>
+#include <BotTrade/Grid/GridEntryDealCorrelation.mqh>
 
 enum ENUM_TGK_GRID_INPUT_MODE
 {
@@ -32,8 +34,12 @@ CTGKGridEntryMappingSnapshotStorage g_storage;
 CTGKGridEntryMappingReducer g_reducer;
 CTGKGridLevelRuntimeCoordinator g_coordinator;
 CTGKGridBootstrapRecovery g_bootstrap;
+CTGKGridDealHistoryMT5Port g_deal_history;
+CTGKGridDealJournalPort g_deal_journal;
+CTGKGridEntryDealCorrelator g_deal_correlator;
 
 bool g_runtime_ready = false;
+bool g_deal_recovery_error = false;
 string g_status_text = "BLOCKED";
 
 void ShowDiagnostics(string instance_id, long magic_number)
@@ -51,6 +57,18 @@ void ShowDiagnostics(string instance_id, long magic_number)
 
   if(g_bootstrap.MigratedFixedLot())
     text += " | Fixed Lot migrated";
+
+  if(g_deal_correlator.NeedsRecovery())
+    text += " | deal recovery pending";
+
+  if(g_deal_correlator.OverflowDetected())
+    text += " | deal queue overflow; History recovery active";
+
+  if(g_deal_correlator.BoundedWorkExceeded())
+    text += " | bounded History window exceeded";
+
+  if(g_deal_recovery_error)
+    text += " | deal correlation RECOVERY ERROR";
 
   Comment(text);
 }
@@ -99,7 +117,8 @@ int OnInit()
 
   ENUM_TGK_GRID_BOOTSTRAP_STATUS status = g_bootstrap.Run(inputs, bid, ask);
   g_status_text = g_bootstrap.StatusText();
-  g_runtime_ready = status == TGK_GRID_BOOTSTRAP_READY;
+  g_runtime_ready = status == TGK_GRID_BOOTSTRAP_READY ||
+                    status == TGK_GRID_BOOTSTRAP_WAIT_INITIAL_ENTRY;
 
   ShowDiagnostics(instance_id, magic_number);
   PrintFormat(
@@ -117,6 +136,24 @@ int OnInit()
   if(status == TGK_GRID_BOOTSTRAP_RECOVERY_ERROR)
     return(INIT_FAILED);
 
+  // WP-06B serialized worker. OnTradeTransaction only enqueues Deal Tickets;
+  // exact Order -> Deal correlation and every durable append happen here.
+  g_deal_recovery_error = false;
+  if(!g_deal_journal.Bind(g_storage) ||
+     !g_deal_correlator.Initialize(_Symbol, instance_id, magic_number))
+  {
+    Print("TGK Grid V1: Deal correlation initialization failed; the Entry Gate stays closed.");
+    g_runtime_ready = false;
+    return(INIT_FAILED);
+  }
+
+  if(!EventSetTimer(1))
+  {
+    Print("TGK Grid V1: unable to start the serialized Deal worker timer; the Entry Gate stays closed.");
+    g_runtime_ready = false;
+    return(INIT_FAILED);
+  }
+
   // WAIT_INITIAL_ENTRY and READY both keep running. No entry is sent: the
   // initial/bootstrap and normal entry paths belong to WP-06C.
   return(INIT_SUCCEEDED);
@@ -131,8 +168,49 @@ void OnTick()
   // and position management are deliberately not implemented here.
 }
 
+// OnTradeTransaction is enqueue-only by contract: no History API, Reducer
+// mutation, Journal append, Snapshot scan or Position scan runs in a callback.
+void OnTradeTransaction(
+  const MqlTradeTransaction &trans,
+  const MqlTradeRequest &request,
+  const MqlTradeResult &result)
+{
+  if(!g_runtime_ready || trans.type != TRADE_TRANSACTION_DEAL_ADD)
+    return;
+
+  g_deal_correlator.EnqueueDeal(trans.deal, trans.order);
+}
+
+// Serialized worker. Runs for READY and WAIT_INITIAL_ENTRY, processes at most
+// 32 new Deal evidence records per cycle and never sends a Trade Request.
+void OnTimer()
+{
+  if(!g_runtime_ready || g_deal_recovery_error)
+    return;
+
+  STGKGridDealCycleOutcome outcome;
+  bool processed = g_deal_correlator.ProcessCycle(
+    g_reducer,
+    g_deal_history,
+    g_deal_journal,
+    outcome);
+
+  if(!processed && outcome.recovery_error && !g_deal_recovery_error)
+  {
+    g_deal_recovery_error = true;
+    PrintFormat(
+      "TGK Grid V1: Deal correlation RECOVERY ERROR (bounded_work_exceeded=%s attempts=%d); the Entry Gate stays closed and requires explicit recovery.",
+      outcome.bounded_work_exceeded ? "true" : "false",
+      outcome.acquisition_attempts);
+  }
+
+  ShowDiagnostics(g_identity.InstanceId(), g_identity.MagicNumber());
+}
+
 void OnDeinit(const int reason)
 {
+  EventKillTimer();
+
   // Never close positions and never erase durable Grid state. Only the chart
   // diagnostic comment is cleared.
   Comment("");

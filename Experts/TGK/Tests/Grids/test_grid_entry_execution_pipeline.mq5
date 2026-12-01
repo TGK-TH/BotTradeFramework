@@ -53,6 +53,11 @@ public:
     return true;
   }
 
+  virtual datetime ServerTime()
+  {
+    return (datetime)1700000000;
+  }
+
   virtual bool AppendRecord(
     ENUM_TGK_GRID_MAPPING_RECORD_TYPE record_type,
     const string payload

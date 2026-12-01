@@ -36,6 +36,7 @@ interface ITGKGridEntryExecutionPort
     ENUM_TGK_GRID_MAPPING_RECORD_TYPE record_type,
     const string payload
   );
+  datetime ServerTime();
   bool SendMarketOrder(
     bool is_buy,
     string symbol,
@@ -121,6 +122,11 @@ public:
              record_count,
              next_sequence) &&
            m_storage.RecoveryStatus() == TGK_GRID_MAPPING_STATUS_NORMAL;
+  }
+
+  virtual datetime ServerTime()
+  {
+    return TimeTradeServer();
   }
 
   virtual bool SendMarketOrder(
@@ -328,6 +334,11 @@ public:
         candidate.target_level.level_index < 0))
       return false;
 
+    datetime request_time = port.ServerTime();
+    if(request_time <= 0)
+      return false;
+    long request_time_ms = (long)request_time * 1000;
+
     long intent_sequence = 0;
     if(!port.NextSequence(intent_sequence) ||
        intent_sequence <= 0 ||
@@ -342,7 +353,7 @@ public:
       candidate.instance_id,
       intent_sequence);
     string intent_payload = StringFormat(
-      "v1|%s|%s|%I64d|%s|%s|%d|%.8f|%I64d|%s",
+      "v3|ENTRY_INTENT|%s|%s|%I64d|%s|%s|%d|%.8f|%I64d|%s|ENTRY|%I64d",
       request_id,
       candidate.symbol,
       candidate.magic_number,
@@ -351,7 +362,8 @@ public:
       candidate.target_level.level_index,
       requested_volume,
       candidate.config_epoch,
-      candidate.instance_id);
+      candidate.instance_id,
+      request_time_ms);
 
     outcome.request_id = request_id;
     if(!AppendAndApply(

@@ -270,9 +270,23 @@ void AddMappedPosition(
     sequence++,
     TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
     StringFormat(
-      "v1|%s|%s|%s|%s",
+      "v2|DEAL_ASSOCIATION|%s|%s|%s|%s|%s|%s|IN|%s|%s|4000.0|1700000000000",
       request_id,
+      position_ticket,
       deal_ticket,
+      position_identifier,
+      G_SYMBOL,
+      G_MAGIC_LITERAL,
+      mode,
+      volume_literal));
+  AddRecord(
+    records,
+    sequence++,
+    TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED,
+    StringFormat(
+      "v1|ENTRY_ORDER_FINALIZED|%s|%s|FILLED|%s|1|%s|4000.0|FILLED|1700000000000",
+      request_id,
+      position_ticket,
       position_identifier,
       volume_literal));
   AddRecord(
@@ -820,7 +834,7 @@ int OnInit()
       (int)valid.reconciliation.Run(valid.reducer, valid.coordinator, 3999.0, 4000.0),
       (int)TGK_GRID_RECONCILIATION_NO_CHANGE);
     Tests.AssertEqualInt("no Journal record", ArraySize(valid.journal.records), 0);
-    Tests.AssertEqualLong("Sequence unchanged", valid.reducer.LastSequence(), 9);
+    Tests.AssertEqualLong("Sequence unchanged", valid.reducer.LastSequence(), 11);
     Tests.AssertFalse(
       "the validated no-op releases the Gate",
       valid.coordinator.IsReconciliationPending());
@@ -844,7 +858,7 @@ int OnInit()
       (int)valid.reconciliation.Run(valid.reducer, valid.coordinator, 3999.0, 4000.0),
       (int)TGK_GRID_RECONCILIATION_CONFLICT);
     Tests.AssertEqualInt("no Journal record", ArraySize(valid.journal.records), 0);
-    Tests.AssertEqualLong("Sequence unchanged", valid.reducer.LastSequence(), 9);
+    Tests.AssertEqualLong("Sequence unchanged", valid.reducer.LastSequence(), 11);
     Tests.AssertEqualDouble(
       "Volume unchanged",
       valid.reducer.PositionVolumeAt(1),
@@ -939,7 +953,7 @@ int OnInit()
     Tests.AssertEqualLong(
       "one Sequence step for the whole batch",
       valid.reducer.LastSequence(),
-      10);
+      12);
     Tests.AssertEqualInt("first Level READY", valid.reducer.LevelStateAt(0), (int)TGK_GRID_LEVEL_READY);
     // Level 5 sits at 4010, above the BUY-side Ask of 4000, so the WP-05A.2
     // post-close rule keeps it on the wrong side and waits for activation.
@@ -1424,7 +1438,7 @@ int OnInit()
         event_count),
       (int)TGK_GRID_RECONCILIATION_INVALID);
     Tests.AssertEqualInt("no Journal record", ArraySize(valid.journal.records), 0);
-    Tests.AssertEqualLong("Reducer Sequence unchanged", valid.reducer.LastSequence(), 9);
+    Tests.AssertEqualLong("Reducer Sequence unchanged", valid.reducer.LastSequence(), 11);
     Tests.AssertEqualInt("no Mapping changed", valid.reducer.PositionCount(), 2);
     Tests.AssertTrue("Gate stays closed", valid.coordinator.IsReconciliationPending());
   }
@@ -1465,7 +1479,7 @@ int OnInit()
         event_count),
       (int)TGK_GRID_RECONCILIATION_INVALID);
     Tests.AssertEqualInt("no Journal record", ArraySize(valid.journal.records), 0);
-    Tests.AssertEqualLong("Reducer Sequence unchanged", valid.reducer.LastSequence(), 9);
+    Tests.AssertEqualLong("Reducer Sequence unchanged", valid.reducer.LastSequence(), 11);
     Tests.AssertTrue("Gate stays closed", valid.coordinator.IsReconciliationPending());
   }
   Tests.EndTest();
@@ -1521,7 +1535,7 @@ int OnInit()
         event_count),
       (int)TGK_GRID_RECONCILIATION_INVALID);
     Tests.AssertEqualInt("no Journal record", ArraySize(valid.journal.records), 0);
-    Tests.AssertEqualLong("Reducer Sequence unchanged", valid.reducer.LastSequence(), 9);
+    Tests.AssertEqualLong("Reducer Sequence unchanged", valid.reducer.LastSequence(), 11);
   }
   Tests.EndTest();
 
@@ -1595,7 +1609,7 @@ int OnInit()
       valid.reducer.ApplyCommittedRecord(
         TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
         "v1|POSITION_METADATA|3100002|0.20|4100022"));
-    Tests.AssertEqualLong("Sequence advanced", valid.reducer.LastSequence(), 10);
+    Tests.AssertEqualLong("Sequence advanced", valid.reducer.LastSequence(), 12);
 
     CTGKGridOpenPositionReconciler policy;
     Tests.AssertTrue(
@@ -1658,7 +1672,7 @@ int OnInit()
         empty_event_count),
       (int)TGK_GRID_RECONCILIATION_NO_CHANGE);
     Tests.AssertEqualInt("no false Full Close Journal record", ArraySize(first_snapshot_fixture.journal.records), 0);
-    Tests.AssertEqualLong("Reducer Sequence unchanged", first_snapshot_fixture.reducer.LastSequence(), 9);
+    Tests.AssertEqualLong("Reducer Sequence unchanged", first_snapshot_fixture.reducer.LastSequence(), 11);
     Tests.AssertEqualInt("both Mappings remain", first_snapshot_fixture.reducer.PositionCount(), 2);
     Tests.AssertEqualInt("no Diff events", empty_event_count, 0);
     Tests.AssertEqualString("no Diff payload", empty_payload, "");
@@ -1689,7 +1703,7 @@ int OnInit()
     Tests.AssertEqualLong(
       "the Durable commit advanced the Sequence",
       valid.reducer.LastSequence(),
-      10);
+      12);
     Tests.AssertEqualString(
       "the Durable commit is applied",
       valid.reducer.PositionTicketAt(1),
@@ -1706,7 +1720,7 @@ int OnInit()
     Tests.AssertEqualLong(
       "no Sequence corruption",
       valid.reducer.LastSequence(),
-      10);
+      12);
 
     CTGKGridEntryMappingReducer recovered;
     Tests.AssertTrue("replay the Journal", ReplayFixtureJournal(valid, recovered));
@@ -1717,7 +1731,7 @@ int OnInit()
     Tests.AssertEqualLong(
       "recovery restores the committed Sequence",
       recovered.LastSequence(),
-      10);
+      12);
   }
   Tests.EndTest();
 
@@ -1744,7 +1758,7 @@ int OnInit()
     Tests.AssertEqualLong(
       "the Durable commit advanced the Sequence",
       valid.reducer.LastSequence(),
-      10);
+      12);
     Tests.AssertTrue("Gate stays closed", valid.coordinator.IsReconciliationPending());
     Tests.AssertEqualInt(
       "a later Run is refused",
@@ -1760,7 +1774,7 @@ int OnInit()
     Tests.AssertEqualLong(
       "recovery restores the committed Sequence",
       recovered.LastSequence(),
-      10);
+      12);
   }
   Tests.EndTest();
 
@@ -1787,7 +1801,7 @@ int OnInit()
     Tests.AssertEqualLong(
       "the Durable commit advanced the Sequence",
       valid.reducer.LastSequence(),
-      10);
+      12);
     Tests.AssertTrue("Gate stays closed", valid.coordinator.IsReconciliationPending());
     Tests.AssertEqualInt(
       "a later Run is refused",

@@ -89,7 +89,23 @@ void AddMappedPosition(
     records,
     sequence++,
     TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
-    StringFormat("v1|%s|%s|%s|0.01", request_id, deal_ticket, position_identifier));
+    StringFormat(
+      "v2|DEAL_ASSOCIATION|%s|%s|%s|%s|%s|%I64d|IN|BUY|0.01|4000.0|1700000000000",
+      request_id,
+      order_ticket,
+      deal_ticket,
+      position_identifier,
+      g_symbol,
+      g_magic_number));
+  AddRecord(
+    records,
+    sequence++,
+    TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED,
+    StringFormat(
+      "v1|ENTRY_ORDER_FINALIZED|%s|%s|FILLED|%s|1|0.01|4000.0|FILLED|1700000000000",
+      request_id,
+      order_ticket,
+      position_identifier));
   AddRecord(
     records,
     sequence++,
@@ -2041,7 +2057,12 @@ int OnInit()
     "B-12 append post-checkpoint Deal Association",
     b12_storage.Append(
       TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
-      "v1|REQ-B12-LEVEL|2000201|3000201|0.01"));
+      "v2|DEAL_ASSOCIATION|REQ-B12-LEVEL|1000201|2000201|3000201|XAUUSD|710001|IN|BUY|0.01|4000.0|1700000000000"));
+  Tests.AssertTrue(
+    "B-12 append post-checkpoint finalization",
+    b12_storage.Append(
+      TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED,
+      "v1|ENTRY_ORDER_FINALIZED|REQ-B12-LEVEL|1000201|FILLED|3000201|1|0.01|4000.0|FILLED|1700000000000"));
   Tests.AssertTrue(
     "B-12 append post-checkpoint Position Mapping",
     b12_storage.Append(
@@ -2074,13 +2095,13 @@ int OnInit()
     b12_checkpoint,
     b12_source.LastSequence());
   Tests.AssertEqualInt(
-    "B-12 four Journal records were replayed",
+    "B-12 five Journal records were replayed, including durable finalization",
     b12_journal_count,
-    4);
+    5);
   Tests.AssertEqualLong(
     "B-12 next sequence follows the Journal tail",
     b12_next_sequence,
-    7);
+    8);
 
   CTGKGridEntryMappingReducer b12_reducer;
   bool b12_restore =
@@ -2093,7 +2114,7 @@ int OnInit()
   Tests.AssertEqualLong(
     "B-12 Reducer sequence includes the Journal tail",
     b12_reducer.LastSequence(),
-    6);
+    7);
   Tests.AssertEqualInt(
     "B-12 replayed Mapping is ACTIVE",
     b12_reducer.LevelStateAt(1),
@@ -2130,7 +2151,7 @@ int OnInit()
   Tests.AssertEqualLong(
     "B-12 Hydration appends no Journal record after the replayed tail",
     b12_restarted.LastSequence(),
-    6);
+    7);
   Tests.AssertTrue(
     "B-12 clean storage",
     b12_restarted.DeleteAllFilesForTest());

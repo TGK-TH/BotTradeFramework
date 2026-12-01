@@ -1,7 +1,9 @@
 # WP-06 — Grid V1 Production EA / Strategy Tester Integration
 
 อัปเดต: 2026-11-30
-สถานะ: WP-06A DONE (2026-11-30; Product Owner-reported Compile/Runtime PASS; CTO Formal Code Review APPROVED). WP-06B CTO Design/Contract Sign-off APPROVED (2026-11-30; D-06-07 PO-approved); Implementation ยังไม่อนุญาตจนกว่า PO จะอนุมัติแยก. WP-06C–E ยังไม่อนุญาตเช่นกัน.
+สถานะ: WP-06A DONE (2026-11-30; Product Owner-reported Compile/Runtime PASS; CTO Formal Code Review APPROVED). WP-06B implementation, Product Owner-reported full Grid test PASS on final CR-06 source, and CTO Formal Code Review APPROVED (2026-12-01); CR-01..CR-06 accepted; 11 affected programs compile with 0 errors/0 warnings. WP-06B DONE within approved scope. WP-06C–E ยังไม่อนุญาต and require separate Product Owner authorization.
+
+WP-06B documents: [IMPLEMENTATION_REPORT.md](WP-06B/IMPLEMENTATION_REPORT.md) · [CODE_REVIEW.md](WP-06B/CODE_REVIEW.md). Result: Product Owner-reported final Grid Regression PASS; CTO Formal Code Review APPROVED (2026-12-01). WP-06B complete; WP-06C requires separate Product Owner authorization.
 
 ## เป้าหมาย
 เชื่อม Grid components ที่ผ่าน Unit/Component Tests ให้เป็น Production Grid V1 EA และพิสูจน์ functional lifecycle ใน MT5 Strategy Tester ภายใต้ Hedging configuration ที่ระบุชัดเจน
@@ -25,7 +27,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 
 ## Current Source Findings
 - Reusable components exist for Identity, Lifecycle, Runtime Orchestration, Level Engine/Coordinator, Entry Policy/Resolver/Adapter/Pipeline, Mapping Reducer/Snapshot Storage, Runtime Restoration and Open Positions Reconciliation.
-- WP-06A added `Experts/TGK/TGK_GridV1.mq5` as the Production EA entry point and bootstrap/recovery shell. The full serialized event/deal correlation bridge (`OnTradeTransaction` intake + exact Order→Deal association) remains WP-06B and is not implemented.
+- WP-06A added `Experts/TGK/TGK_GridV1.mq5` as the Production EA entry point and bootstrap/recovery shell. WP-06B CR-01..CR-06 are accepted after remediation; Product Owner reports all final Grid tests PASS; all 11 affected programs compile with 0 errors/0 warnings; CTO Formal Code Review APPROVED. See `WP-06B/CODE_REVIEW.md`.
 - WP-05C consumes durable Deal Association evidence; it does not discover Entry Deals or create Deal Associations.
 - Coordinator UpdatePrice selects candidate; Reconcile consumes Position/Close facts. Entry Pipeline is Candidate → Resolver/Policy/Adapter.
 - Initial Anchor requires a pre-configuration Intent and a single atomic canonical Bootstrap commit.
@@ -58,7 +60,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 
 ## Work Package Documents
 - [WP-06A SPEC](WP-06A/SPEC.md) · [TEST_PLAN](WP-06A/TEST_PLAN.md)
-- [WP-06B SPEC](WP-06B/SPEC.md) · [TEST_PLAN](WP-06B/TEST_PLAN.md) · [CTO DESIGN REVIEW](WP-06B/DESIGN_REVIEW.md) — APPROVED (2026-11-30; D-06-07 PO-approved)
+- [WP-06B SPEC](WP-06B/SPEC.md) · [TEST_PLAN](WP-06B/TEST_PLAN.md) · [CTO DESIGN REVIEW](WP-06B/DESIGN_REVIEW.md) — DESIGN APPROVED (2026-11-30; D-06-07 PO-approved) · [IMPLEMENTATION REPORT](WP-06B/IMPLEMENTATION_REPORT.md) · [CODE REVIEW](WP-06B/CODE_REVIEW.md) — APPROVED (CR-01..CR-06 accepted; 2026-12-01)
 - [WP-06C SPEC](WP-06C/SPEC.md) · [TEST_PLAN](WP-06C/TEST_PLAN.md)
 - [WP-06D SPEC](WP-06D/SPEC.md) · [TEST_PLAN](WP-06D/TEST_PLAN.md)
 - [WP-06E SPEC](WP-06E/SPEC.md) · [TEST_PLAN](WP-06E/TEST_PLAN.md)
@@ -69,7 +71,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 - Multi-Position-per-Request architecture remains deferred until after Strategy Tester validation and before broker Demo: [Trello #16](https://trello.com/c/Q9l3YpRF/16-arch-support-multiple-positions-per-grid-level-entry-request).
 
 ## Safety / Workflow
-- WP-06A is Done: Freebuff implementation, Product Owner-reported Compile/Runtime PASS (including A-27 and full no-trade Grid Regression), and CTO Formal Code Review APPROVED. WP-06B is next for planning; implementation is not authorized until explicit Product Owner approval. WP-06C–E likewise require separate approval at each WP boundary.
+- WP-06A is Done: Freebuff implementation, Product Owner-reported Compile/Runtime PASS (including A-27 and full no-trade Grid Regression), and CTO Formal Code Review APPROVED. WP-06B is now Done: Product Owner reports all Grid tests PASS on the final CR-06 source; CR-01..CR-06 accepted; 11 affected programs compile with 0 errors/0 warnings; CTO Formal Code Review APPROVED (2026-12-01). WP-06C–E remain unauthorized and require separate approval at each WP boundary.
 - Before each implementation: fresh no-trade Grid Regression PASS + explicit Product Owner authorization + user-selected Implementer.
 - Unit Tests never send Trade Requests. Strategy Tester trading scenarios require separate explicit Product Owner approval.
 - No Demo/Live requests, no commit/push without explicit approval.

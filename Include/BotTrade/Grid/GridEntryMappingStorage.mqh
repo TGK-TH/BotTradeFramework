@@ -1,10 +1,12 @@
 #ifndef BOTTRADE_GRID_ENTRY_MAPPING_STORAGE_MQH
 #define BOTTRADE_GRID_ENTRY_MAPPING_STORAGE_MQH
-// D-06-04: the outer Journal record schema advanced from 1 to 2 so the
-// older envelope stays readable while schema 2 may carry the dedicated
-// Fixed Lot migration record. Record type values 1-5 are unchanged.
-#define TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION 2
+// D-06-04 advanced the outer Journal record schema from 1 to 2 for the
+// dedicated Fixed Lot migration record. WP-06B advances it to 3 for the
+// dedicated ENTRY_ORDER_FINALIZED record. Record type values 1-6 are unchanged
+// and each schema keeps its own allowed record-type range.
+#define TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION 3
 #define TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION 1
+#define TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION 2
 
 enum ENUM_TGK_GRID_MAPPING_RECORD_TYPE
 {
@@ -13,7 +15,9 @@ enum ENUM_TGK_GRID_MAPPING_RECORD_TYPE
   TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
   TGK_GRID_MAPPING_RECORD_POSITION_MAPPING,
   TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
-  TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION = 6
+  TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION = 6,
+  // Journal schema v3 only. Never overloads LIFECYCLE_UPDATE.
+  TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED = 7
 };
 
 struct STGKGridMappingJournalRecord
@@ -154,9 +158,11 @@ private:
     if(count != 6 || fields[0] != "TGKJ")
       return false;
 
-    // Readers accept both the legacy schema 1 envelope and schema 2.
+    // Readers accept the legacy schema 1, Fixed Lot schema 2 and the current
+    // Deal/finalization schema 3 envelope.
     long schema_version = StringToInteger(fields[1]);
     if((schema_version != TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION &&
+        schema_version != TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION &&
         schema_version != TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION) ||
        StringFormat("%d", (int)schema_version) != fields[1])
       return false;
@@ -165,12 +171,14 @@ private:
     if(sequence <= 0 || sequence != expected_sequence)
       return false;
 
-    // Only the current schema may carry the Fixed Lot migration record, so a
-    // legacy envelope can never smuggle a schema-2 record.
-    int max_record_type = schema_version ==
-                            TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION
-                          ? (int)TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE
-                          : (int)TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION;
+    // Each schema keeps its own allowed record-type range, so a legacy
+    // envelope can never smuggle a later schema's record.
+    int max_record_type = (int)TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
+    if(schema_version == TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION)
+      max_record_type = (int)TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION;
+    else if(schema_version == TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION)
+      max_record_type =
+        (int)TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED;
 
     int type = (int)StringToInteger(fields[3]);
     if(type < TGK_GRID_MAPPING_RECORD_ENTRY_INTENT ||
@@ -509,7 +517,7 @@ public:
   {
     if(!m_initialized ||
        record_type < TGK_GRID_MAPPING_RECORD_ENTRY_INTENT ||
-       record_type > TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION)
+       record_type > TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED)
       return false;
 
     if(!TrimIncompleteTail())

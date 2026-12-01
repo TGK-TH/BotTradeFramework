@@ -1,7 +1,7 @@
 # WP-06 — Design Decisions / Open Questions
 
 อัปเดต: 2026-11-30
-สถานะ: WP-06A DONE (2026-11-30; PO-reported Compile/Runtime PASS; CTO Formal Review APPROVED). WP-06B CTO Design/Contract Sign-off APPROVED (2026-11-30; D-06-07 PO-approved); implementation ยังไม่อนุญาต. WP-06C–E ยังไม่อนุญาต.
+สถานะ: WP-06A DONE (2026-11-30; PO-reported Compile/Runtime PASS; CTO Formal Review APPROVED). WP-06B design sign-off/implementation authorization APPROVED; CR-01..CR-03 remediation implemented and 11 affected programs compile PASS (0 errors/0 warnings); PO runtime verification/repeat CTO review pending. WP-06C–E ยังไม่อนุญาต.
 
 ## Confirmed Product Constraints
 - Goal: operational functional Grid V1 in MT5 Strategy Tester before Demo.
@@ -75,13 +75,13 @@
 ## WP-06 Contract Summary
 - WP-06A: canonical-first startup, D-06-04 Fixed Lot schema amendment + safe legacy migration (dedicated journal record, Reducer projection and versioned Snapshot compatibility), Lifecycle mirror validation, stable Position reconciliation and gate release.
 - WP-06C consumes the Fixed Lot canonical projection/API established by WP-06A; WP-06C may add only D-06-03 Initial Intent/Bootstrap journal semantics and must not reimplement D-06-04.
-- WP-06B: bounded OnTradeTransaction intake, serialized exact Order→Deal correlation, versioned/idempotent Deal evidence, terminal fill-set finalization, D-06-07 durable normal no-fill/partial-fill handling, bounded exact-order History fallback; CTO Design Sign-off APPROVED, implementation not authorized.
+- WP-06B: bounded fixed-capacity OnTradeTransaction intake, serialized exact Order→Deal correlation, versioned/idempotent Deal evidence, terminal fill-set finalization, D-06-07 durable normal no-fill/partial-fill handling, bounded exact-order History fallback; CR-01..CR-03 remediation implemented, 11-program MetaEditor compile PASS; Product Owner runtime verification and repeat CTO review pending.
 - WP-06C: typed Initial Intent, atomic Initial Bootstrap, actual fill-derived Anchor, normal Grid candidate execution.
 - WP-06D: per-Position TP protection/retry, reason-free Full Close + retouch behavior, exact-owned close/reconcile/reset sequencing.
 - WP-06E: focused integrated Tester scenarios, exact configuration verification and reproducibility package.
 
 ## Execution / Approval Boundary
-- WP-06A is Done after Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30. WP-06B CTO Design/Contract Sign-off is APPROVED on 2026-11-30 after D-06-07 PO approval; its implementation remains unauthorized. WP-06C–E also remain unauthorized.
+- WP-06A is Done after Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30. WP-06B CTO Design/Contract Sign-off is APPROVED on 2026-11-30 after D-06-07 PO approval; Product Owner implementation authorization was received on 2026-11-30 and remains limited to WP-06B. WP-06C–E remain unauthorized.
 - Each WP needs its own implementation authorization and fresh no-trade Grid Regression PASS.
 - Implementation/User Verification/CTO Review remain sequential one WP at a time.
 - No Demo/Live requests; no commit/push without explicit approval.

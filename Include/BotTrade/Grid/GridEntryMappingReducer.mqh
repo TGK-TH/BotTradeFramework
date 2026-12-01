@@ -7,10 +7,25 @@
 // Typed payload version is independent from the outer Journal record schema.
 #define TGK_GRID_MAPPING_PAYLOAD_VERSION "v1"
 
-// D-06-04: only the STATE Snapshot payload advanced to v2 so it can carry the
-// canonical Fixed Lot projection. Every other typed payload stays at v1.
-#define TGK_GRID_MAPPING_STATE_PAYLOAD_VERSION "v2"
+// D-06-04 advanced the STATE Snapshot payload to v2 for the canonical Fixed
+// STATE v3 carries Deal Association v2 and finalization evidence. STATE v4
+// adds the durable Request timestamp and retains finalized Deal evidence after
+// Mapping so late callbacks can be checked after Snapshot restore.
+#define TGK_GRID_MAPPING_STATE_PAYLOAD_VERSION "v4"
+#define TGK_GRID_MAPPING_STATE_DEAL_V2_PAYLOAD_VERSION "v3"
+#define TGK_GRID_MAPPING_STATE_FIXED_LOT_PAYLOAD_VERSION "v2"
 #define TGK_GRID_MAPPING_STATE_LEGACY_PAYLOAD_VERSION "v1"
+
+// WP-06B typed payloads. Deal Association v2 is a new version of record type 3;
+// ENTRY_ORDER_FINALIZED is a dedicated record type 7 carried only by Journal
+// schema v3. Neither LIFECYCLE_UPDATE nor unrelated payload versions changed.
+#define TGK_GRID_MAPPING_DEAL_PAYLOAD_VERSION "v2"
+#define TGK_GRID_MAPPING_ENTRY_INTENT_PAYLOAD_VERSION "v3"
+#define TGK_GRID_MAPPING_ENTRY_INTENT_LEGACY_TYPED_PAYLOAD_VERSION "v2"
+#define TGK_GRID_MAPPING_FINALIZATION_PAYLOAD_VERSION "v1"
+#define TGK_GRID_MAPPING_FINALIZATION_NO_POSITION "-"
+#define TGK_GRID_MAPPING_REQUEST_TYPE_ENTRY "ENTRY"
+#define TGK_GRID_MAPPING_REQUEST_TYPE_INITIAL_ENTRY "INITIAL_ENTRY"
 #define TGK_GRID_FIXED_LOT_MIGRATION_SCHEMA_VERSION 1
 #define TGK_GRID_FIXED_LOT_ABSENT_TOKEN "-"
 
@@ -140,14 +155,59 @@ struct STGKGridMappingRequestState
   string deal_ticket;
   bool has_execution_result;
   bool unresolved;
+  // WP-06B: a typed Request projection distinguishes a normal Entry Request
+  // from a pre-configuration INITIAL_ENTRY without inventing a Config Epoch for
+  // Initial Intent (B-MJ-07).
+  string request_type;
+  // Server timestamp captured immediately before the Entry Intent is
+  // persisted and the market request is sent. Legacy v1/v2 intents carry 0
+  // and cannot be correlated by WP-06B.
+  long request_time_ms;
+  // Durable terminal Order / fill-set finalization projection (B-CR-01).
+  bool order_finalized;
+  bool no_fill;
+  string final_order_state;
+  string final_position_identifier;
+  int final_deal_count;
+  double final_volume;
+  double final_vwap;
+  long final_time_ms;
 };
 
+// Versioned Deal Association evidence. Legacy v1 evidence carries only the
+// Request/Deal/Position Identifier/Volume tuple and is marked as incomplete so
+// it can never authorize a finalization or a Position Mapping.
 struct STGKGridMappingDealState
 {
   string request_id;
+  string order_ticket;
   string deal_ticket;
   string position_identifier;
+  string symbol;
+  long magic_number;
+  string deal_entry;
+  string deal_type;
   double volume;
+  double price;
+  long deal_time_ms;
+  bool has_full_evidence;
+};
+
+// Read-only completed-fill projection for WP-06C. It never mutates evidence and
+// never performs a Mapping or Bootstrap.
+struct STGKGridCompletedFillProjection
+{
+  string request_id;
+  string request_type;
+  string target_kind;
+  int level_index;
+  string order_ticket;
+  string position_identifier;
+  int deal_count;
+  double aggregate_volume;
+  double fill_price;
+  bool finalized;
+  bool no_fill;
 };
 
 struct STGKGridMappingPositionState
@@ -221,7 +281,8 @@ enum ENUM_TGK_GRID_MAPPING_RECOVERY_STATUS
 
 #define TGK_GRID_MAPPING_MAX_LEVELS 1000
 #define TGK_GRID_MAPPING_MAX_POSITIONS 1000
-#define TGK_GRID_MAPPING_MAX_DEALS_PER_REQUEST 100
+#define TGK_GRID_MAPPING_MAX_DEALS_PER_REQUEST 256
+#define TGK_GRID_MAPPING_MAX_DURABLE_DEALS 1000
 #define TGK_GRID_MAPPING_MAX_SERIALIZATION_BUFFER_BYTES 16777216
 #define TGK_GRID_MAPPING_MAX_STRING_FIELD_BYTES 4096
 #define TGK_GRID_MAPPING_MAX_RECORD_BYTES 65536
@@ -598,6 +659,14 @@ private:
     return parsed > 0 && StringFormat("%I64d", parsed) == value;
   }
 
+  bool ParseLongText(string value, long &parsed)
+  {
+    if(!IsSignedIntegerString(value))
+      return false;
+    parsed = StringToInteger(value);
+    return StringFormat("%I64d", parsed) == value;
+  }
+
   bool ParseMagic(string value, long &parsed)
   {
     if(!IsDecimalString(value, true))
@@ -705,6 +774,15 @@ private:
            !m_failed &&
            m_recovery_status == TGK_GRID_MAPPING_STATUS_NORMAL &&
            m_config_epoch > 0;
+  }
+
+  // Pre-configuration INITIAL_ENTRY evidence is valid before any Config Epoch
+  // exists, so the evidence projections use this narrower health check.
+  bool IsEvidenceViewHealthy()
+  {
+    return m_initialized &&
+           !m_failed &&
+           m_recovery_status == TGK_GRID_MAPPING_STATUS_NORMAL;
   }
 
   void RemoveRequestAt(int index)
@@ -891,14 +969,57 @@ private:
            state_value <= (int)TGK_GRID_LEVEL_WAIT_ACTIVATION;
   }
 
+  bool IsVolumeEqual(double left, double right)
+  {
+    return MathAbs(left - right) <= 0.00000001;
+  }
+
+  // Only a complete exact-order scan that proved a terminal Order state may
+  // write these statuses. "PARTIAL" is a terminal canceled/expired Order with a
+  // positive, stable partial fill (D-06-07).
+  bool IsFinalizationStatus(string status)
+  {
+    return status == "FILLED" ||
+           status == "PARTIAL" ||
+           status == "NO_FILL";
+  }
+
+  bool IsTerminalOrderState(string state)
+  {
+    return state == "FILLED" ||
+           state == "CANCELED" ||
+           state == "REJECTED" ||
+           state == "EXPIRED";
+  }
+
+  // Normal Entry Intent v1 remains readable. v2 adds the typed Request kind so
+  // a pre-configuration INITIAL_ENTRY can be correlated without fabricating a
+  // normal Config Epoch or Anchor state (B-MJ-07).
   bool ApplyEntryIntent(string payload)
   {
     string fields[];
-    if(!SplitPayload(payload, fields, 10))
+    int field_count = StringSplit(payload, '|', fields);
+    if(field_count <= 0)
       return false;
 
-    string request_id = fields[1];
-    string symbol = fields[2];
+    bool is_typed_v3 =
+      fields[0] == TGK_GRID_MAPPING_ENTRY_INTENT_PAYLOAD_VERSION;
+    bool is_typed_v2 =
+      fields[0] == TGK_GRID_MAPPING_ENTRY_INTENT_LEGACY_TYPED_PAYLOAD_VERSION;
+    bool is_typed = is_typed_v3 || is_typed_v2;
+    if((!is_typed && !SplitPayload(payload, fields, 10)) ||
+       (is_typed_v3 &&
+        (field_count != 13 || fields[1] != "ENTRY_INTENT")) ||
+       (is_typed_v2 &&
+        (field_count != 12 || fields[1] != "ENTRY_INTENT")))
+      return false;
+
+    int offset = is_typed ? 2 : 1;
+    string request_id = fields[offset];
+    string symbol = fields[offset + 1];
+    string mode = fields[offset + 3];
+    string request_type = is_typed ? fields[offset + 9] :
+                                     TGK_GRID_MAPPING_REQUEST_TYPE_ENTRY;
     long magic = 0;
     long config_epoch = 0;
     int level_index = 0;
@@ -906,23 +1027,46 @@ private:
 
     if(!IsToken(request_id) ||
        symbol != m_symbol ||
-       !ParseMagic(fields[3], magic) ||
+       !ParseMagic(fields[offset + 2], magic) ||
        magic != m_magic_number ||
-       (fields[4] != "BUY" && fields[4] != "SELL") ||
-       (fields[5] != "ANCHOR" && fields[5] != "LEVEL") ||
-       !ParseSignedInteger(fields[6], level_index) ||
-       !ParsePositiveDouble(fields[7], volume) ||
-       !ParsePositiveLong(fields[8], config_epoch) ||
-       fields[9] != m_instance_id)
+       (mode != "BUY" && mode != "SELL") ||
+       (fields[offset + 4] != "ANCHOR" && fields[offset + 4] != "LEVEL") ||
+       !ParseSignedInteger(fields[offset + 5], level_index) ||
+       !ParsePositiveDouble(fields[offset + 6], volume) ||
+       !IsDecimalString(fields[offset + 7], true) ||
+       fields[offset + 8] != m_instance_id ||
+       (request_type != TGK_GRID_MAPPING_REQUEST_TYPE_ENTRY &&
+        request_type != TGK_GRID_MAPPING_REQUEST_TYPE_INITIAL_ENTRY))
       return false;
 
-    if(config_epoch != m_config_epoch ||
-       fields[4] != m_mode ||
-       FindRequest(request_id) >= 0 ||
+    if(!ParsePositiveLong(fields[offset + 7], config_epoch))
+      config_epoch = 0;
+
+    long request_time_ms = 0;
+    if(is_typed_v3 &&
+       (!ParsePositiveLong(fields[offset + 10], request_time_ms) ||
+        request_time_ms <= 0))
+      return false;
+
+    bool is_initial = request_type ==
+      TGK_GRID_MAPPING_REQUEST_TYPE_INITIAL_ENTRY;
+    if(is_initial)
+    {
+      // Initial Intent is pre-configuration: it must not carry or require a
+      // normal Config Epoch, and WP-06B never creates one.
+      if(config_epoch != 0 || fields[offset + 7] != "0")
+        return false;
+      if(fields[offset + 4] != "ANCHOR" || level_index != -1)
+        return false;
+    }
+    else if(config_epoch != m_config_epoch || mode != m_mode)
+      return false;
+
+    if(FindRequest(request_id) >= 0 ||
        HasUnresolvedRequestInternal())
       return false;
 
-    if(fields[5] == "ANCHOR")
+    if(fields[offset + 4] == "ANCHOR")
     {
       if(level_index != -1 ||
          FindPositionByTarget("ANCHOR", -1) >= 0 ||
@@ -931,6 +1075,9 @@ private:
     }
     else
     {
+      if(is_initial)
+        return false;
+
       int level_state_index = FindLevel(level_index);
       if(!IsValidGridLevelIndex(level_index) ||
          level_state_index < 0 ||
@@ -945,8 +1092,8 @@ private:
       return false;
 
     m_requests[index].request_id = request_id;
-    m_requests[index].mode = fields[4];
-    m_requests[index].target_kind = fields[5];
+    m_requests[index].mode = mode;
+    m_requests[index].target_kind = fields[offset + 4];
     m_requests[index].level_index = level_index;
     m_requests[index].requested_volume = volume;
     m_requests[index].config_epoch = config_epoch;
@@ -955,6 +1102,17 @@ private:
     m_requests[index].deal_ticket = "0";
     m_requests[index].has_execution_result = false;
     m_requests[index].unresolved = true;
+    m_requests[index].request_type = request_type;
+    m_requests[index].request_time_ms = request_time_ms;
+    m_requests[index].order_finalized = false;
+    m_requests[index].no_fill = false;
+    m_requests[index].final_order_state = "";
+    m_requests[index].final_position_identifier =
+      TGK_GRID_MAPPING_FINALIZATION_NO_POSITION;
+    m_requests[index].final_deal_count = 0;
+    m_requests[index].final_volume = 0.0;
+    m_requests[index].final_vwap = 0.0;
+    m_requests[index].final_time_ms = 0;
     return true;
   }
 
@@ -979,6 +1137,18 @@ private:
        !IsDecimalString(fields[4], true))
       return false;
 
+    // B-MJ-02: an accepted outcome without one exact positive Order Ticket can
+    // never be correlated. ResultDeal remains a hint only.
+    if(IsAcceptedOutcome(outcome))
+    {
+      long accepted_order_ticket = 0;
+      if(!ParsePositiveLong(fields[3], accepted_order_ticket))
+      {
+        m_recovery_status = TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR;
+        return false;
+      }
+    }
+
     if(IsFailedOutcome(outcome))
     {
       for(int i = 0; i < ArraySize(m_deals); i++)
@@ -998,59 +1168,324 @@ private:
     return true;
   }
 
+  // B-CR-02: an identical Deal Ticket + identical evidence is an idempotent
+  // no-op; any changed field is a Recovery Error. A Deal observed for an Order
+  // that is already finalized is a conflict (B-16).
   bool ApplyDealAssociation(string payload)
   {
     string fields[];
-    if(!SplitPayload(payload, fields, 5))
+    int field_count = StringSplit(payload, '|', fields);
+    if(field_count <= 0)
       return false;
 
-    int request_index = FindRequest(fields[1]);
+    bool is_v2 = fields[0] == TGK_GRID_MAPPING_DEAL_PAYLOAD_VERSION;
+    if(is_v2)
+    {
+      if(field_count != 13 || fields[1] != "DEAL_ASSOCIATION")
+        return false;
+    }
+    else if(!SplitPayload(payload, fields, 5))
+      return false;
+
+    int offset = is_v2 ? 2 : 1;
+    string request_id = fields[offset];
+    string order_ticket = is_v2 ? fields[offset + 1] : "0";
+    string deal_ticket = is_v2 ? fields[offset + 2] : fields[offset + 1];
+    string position_identifier = is_v2 ? fields[offset + 3] : fields[offset + 2];
+    string volume_text = is_v2 ? fields[offset + 8] : fields[offset + 3];
+
+    int request_index = FindRequest(request_id);
     if(request_index < 0 ||
        !m_requests[request_index].unresolved ||
        !m_requests[request_index].has_execution_result ||
        !IsAcceptedOutcome(m_requests[request_index].execution_outcome) ||
-       !IsToken(fields[1]) ||
-       !IsDecimalString(fields[2]) ||
-       !IsDecimalString(fields[3]))
+       !IsToken(request_id) ||
+       !IsDecimalString(deal_ticket) ||
+       !IsDecimalString(position_identifier))
       return false;
 
     double volume = 0.0;
-    if(!ParsePositiveDouble(fields[4], volume) ||
-       FindDeal(fields[2]) >= 0 ||
-       FindPositionByIdentifier(fields[3]) >= 0)
+    if(!ParsePositiveDouble(volume_text, volume) ||
+       FindPositionByIdentifier(position_identifier) >= 0)
       return false;
 
-    double associated_volume = volume;
-    int request_deal_count = 0;
-    for(int i = 0; i < ArraySize(m_deals); i++)
+    STGKGridMappingDealState candidate;
+    candidate.request_id = request_id;
+    candidate.order_ticket = order_ticket;
+    candidate.deal_ticket = deal_ticket;
+    candidate.position_identifier = position_identifier;
+    candidate.symbol = m_symbol;
+    candidate.magic_number = m_magic_number;
+    candidate.deal_entry = "IN";
+    candidate.deal_type = m_requests[request_index].mode;
+    candidate.volume = volume;
+    candidate.price = 0.0;
+    candidate.deal_time_ms = 0;
+    candidate.has_full_evidence = false;
+
+    if(is_v2)
     {
-      if(m_deals[i].position_identifier == fields[3] &&
-         m_deals[i].request_id != fields[1])
+      long magic = 0;
+      long deal_time_ms = 0;
+      double price = 0.0;
+      if(fields[offset + 4] != m_symbol ||
+         !ParseMagic(fields[offset + 5], magic) ||
+         magic != m_magic_number ||
+         fields[offset + 6] != "IN" ||
+         fields[offset + 7] != m_requests[request_index].mode ||
+         !ParsePositiveDouble(fields[offset + 9], price) ||
+         !ParseLongText(fields[offset + 10], deal_time_ms) ||
+         deal_time_ms < 0 ||
+         !IsDecimalString(order_ticket) ||
+         order_ticket != m_requests[request_index].order_ticket)
         return false;
-      if(m_deals[i].request_id == fields[1])
-      {
-        if(m_deals[i].position_identifier != fields[3])
-          return false;
-        request_deal_count++;
-        associated_volume += m_deals[i].volume;
-      }
+
+      candidate.deal_time_ms = deal_time_ms;
+      candidate.price = price;
+      candidate.has_full_evidence = true;
     }
-    if(request_deal_count >= TGK_GRID_MAPPING_MAX_DEALS_PER_REQUEST)
+
+    int existing_index = FindDeal(deal_ticket);
+    if(existing_index >= 0)
+    {
+      if(m_deals[existing_index].request_id == candidate.request_id &&
+         m_deals[existing_index].order_ticket == candidate.order_ticket &&
+         m_deals[existing_index].position_identifier ==
+           candidate.position_identifier &&
+         IsVolumeEqual(m_deals[existing_index].volume, candidate.volume) &&
+         m_deals[existing_index].deal_entry == candidate.deal_entry &&
+         m_deals[existing_index].deal_type == candidate.deal_type &&
+         m_deals[existing_index].symbol == candidate.symbol &&
+         m_deals[existing_index].magic_number == candidate.magic_number &&
+         IsVolumeEqual(m_deals[existing_index].price, candidate.price) &&
+         m_deals[existing_index].deal_time_ms == candidate.deal_time_ms &&
+         m_deals[existing_index].has_full_evidence ==
+           candidate.has_full_evidence)
+        return true;
+
+      m_recovery_status = TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR;
+      return false;
+    }
+
+    // Any unseen Deal after finalization contradicts the completed fill set.
+    if(m_requests[request_index].order_finalized)
     {
       m_recovery_status = TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR;
       return false;
     }
-    if(associated_volume > m_requests[request_index].requested_volume + 0.00000001)
+
+    double associated_volume = volume;
+    int request_deal_count = 1;
+    for(int i = 0; i < ArraySize(m_deals); i++)
+    {
+      if(m_deals[i].position_identifier == position_identifier &&
+         m_deals[i].request_id != request_id)
+      {
+        m_recovery_status = TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR;
+        return false;
+      }
+      if(m_deals[i].request_id == request_id)
+      {
+        if(m_deals[i].position_identifier != position_identifier)
+        {
+          m_recovery_status = TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR;
+          return false;
+        }
+        request_deal_count++;
+        associated_volume += m_deals[i].volume;
+      }
+    }
+    // STATE v4 retains mapped Deal evidence for late callback validation.
+    // The bounded snapshot contract caps the durable per-instance evidence set.
+    if(request_deal_count > TGK_GRID_MAPPING_MAX_DEALS_PER_REQUEST ||
+       ArraySize(m_deals) >= TGK_GRID_MAPPING_MAX_DURABLE_DEALS)
+    {
+      m_recovery_status = TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR;
       return false;
+    }
+    if(associated_volume >
+       m_requests[request_index].requested_volume + 0.00000001)
+    {
+      m_recovery_status = TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR;
+      return false;
+    }
 
     int index = ArraySize(m_deals);
     if(ArrayResize(m_deals, index + 1) != index + 1)
       return false;
 
-    m_deals[index].request_id = fields[1];
-    m_deals[index].deal_ticket = fields[2];
-    m_deals[index].position_identifier = fields[3];
-    m_deals[index].volume = volume;
+    m_deals[index] = candidate;
+    return true;
+  }
+
+  // Durable terminal Order / fill-set finalization (record type 7). The
+  // Correlator writes it only after a complete exact-order History scan proved
+  // a terminal Order state. The Reducer re-validates every deal against this
+  // record so a forged or partial finalization cannot authorize a Mapping.
+  bool ApplyEntryOrderFinalized(string payload)
+  {
+    string fields[];
+    if(!SplitPayload(payload, fields, 11))
+      return false;
+    if(fields[1] != "ENTRY_ORDER_FINALIZED")
+      return false;
+
+    int request_index = FindRequest(fields[2]);
+    if(request_index < 0 ||
+       !m_requests[request_index].has_execution_result ||
+       !IsAcceptedOutcome(m_requests[request_index].execution_outcome) ||
+       !IsToken(fields[2]) ||
+       !IsDecimalString(fields[3]) ||
+       !IsFinalizationStatus(fields[4]) ||
+       !IsTerminalOrderState(fields[9]))
+      return false;
+
+    string status = fields[4];
+    string position_identifier = fields[5];
+    int deal_count = 0;
+    double aggregate_volume = 0.0;
+    double vwap = 0.0;
+    long final_time_ms = 0;
+    if(!ParseSignedInteger(fields[6], deal_count) ||
+       deal_count < 0 ||
+       !IsNumberString(fields[7], false) ||
+       !IsNumberString(fields[8], false) ||
+       !ParseLongText(fields[10], final_time_ms) ||
+       final_time_ms < 0)
+      return false;
+
+    aggregate_volume = StringToDouble(fields[7]);
+    vwap = StringToDouble(fields[8]);
+
+    if(fields[3] != m_requests[request_index].order_ticket)
+      return false;
+
+    if(status == "NO_FILL")
+    {
+      if(position_identifier != TGK_GRID_MAPPING_FINALIZATION_NO_POSITION ||
+         fields[9] == "FILLED" ||
+         deal_count != 0 ||
+         !IsVolumeEqual(aggregate_volume, 0.0) ||
+         !IsVolumeEqual(vwap, 0.0))
+        return false;
+    }
+    else
+    {
+      if(!IsDecimalString(position_identifier) ||
+         deal_count <= 0 ||
+         aggregate_volume <= 0.0 ||
+         vwap <= 0.0)
+        return false;
+
+      // FILLED means the exact requested volume was completed. Under the
+      // approved contract, a positive partial fill is accepted only when the
+      // terminal History Order is CANCELED.
+      if((status == "FILLED" &&
+          (fields[9] != "FILLED" ||
+           !IsVolumeEqual(aggregate_volume,
+                          m_requests[request_index].requested_volume))) ||
+         (status == "PARTIAL" &&
+          (fields[9] != "CANCELED" ||
+           aggregate_volume >=
+             m_requests[request_index].requested_volume - 0.00000001)))
+        return false;
+
+      // Re-derive the complete deal set. Legacy v1 evidence cannot prove the
+      // exact Order/Price fields, so it can never authorize finalization.
+      double computed_volume = 0.0;
+      double priced_volume = 0.0;
+      int computed_count = 0;
+      for(int i = 0; i < ArraySize(m_deals); i++)
+      {
+        if(m_deals[i].request_id != fields[2])
+          continue;
+        if(!m_deals[i].has_full_evidence ||
+           m_deals[i].order_ticket != fields[3] ||
+           m_deals[i].position_identifier != position_identifier)
+        {
+          m_recovery_status = TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR;
+          return false;
+        }
+        computed_count++;
+        computed_volume += m_deals[i].volume;
+        priced_volume += m_deals[i].volume * m_deals[i].price;
+      }
+      if(computed_count != deal_count ||
+         !IsVolumeEqual(computed_volume, aggregate_volume) ||
+         computed_volume >
+           m_requests[request_index].requested_volume + 0.00000001)
+        return false;
+
+      double computed_vwap = priced_volume / computed_volume;
+      if(MathAbs(computed_vwap - vwap) > 0.000001 * (1.0 + MathAbs(vwap)))
+        return false;
+    }
+
+    if(m_requests[request_index].order_finalized)
+    {
+      if(m_requests[request_index].no_fill == (status == "NO_FILL") &&
+         m_requests[request_index].final_order_state == fields[9] &&
+         m_requests[request_index].final_position_identifier ==
+           position_identifier &&
+         m_requests[request_index].final_deal_count == deal_count &&
+         IsVolumeEqual(m_requests[request_index].final_volume,
+                       aggregate_volume) &&
+         IsVolumeEqual(m_requests[request_index].final_vwap, vwap) &&
+         m_requests[request_index].final_time_ms == final_time_ms)
+        return true;
+
+      m_recovery_status = TGK_GRID_MAPPING_STATUS_RECOVERY_ERROR;
+      return false;
+    }
+
+    // A NO_FILL resolution requires every Deal observation to be complete and
+    // absent; a conflicting deal set must already have failed closed above.
+    for(int i = 0; i < ArraySize(m_deals); i++)
+    {
+      if(m_deals[i].request_id == fields[2])
+      {
+        if(status == "NO_FILL")
+          return false;
+      }
+    }
+
+    int no_fill_level_state_index = -1;
+    if(status == "NO_FILL" &&
+       m_requests[request_index].request_type ==
+         TGK_GRID_MAPPING_REQUEST_TYPE_ENTRY &&
+       m_requests[request_index].target_kind == "LEVEL")
+    {
+      no_fill_level_state_index = FindLevel(
+        m_requests[request_index].level_index);
+      if(no_fill_level_state_index < 0)
+        return false;
+    }
+
+    m_requests[request_index].order_finalized = true;
+    m_requests[request_index].no_fill = status == "NO_FILL";
+    m_requests[request_index].final_order_state = fields[9];
+    m_requests[request_index].final_position_identifier =
+      position_identifier;
+    m_requests[request_index].final_deal_count = deal_count;
+    m_requests[request_index].final_volume = aggregate_volume;
+    m_requests[request_index].final_vwap = vwap;
+    m_requests[request_index].final_time_ms = final_time_ms;
+
+    // D-06-07: a durable normal no-fill resolution clears the unresolved
+    // Request and explicitly returns its target to READY. Initial Intent
+    // lifecycle stays with WP-06C, which consumes the typed no-fill projection.
+    if(status == "NO_FILL")
+    {
+      if(m_requests[request_index].request_type ==
+         TGK_GRID_MAPPING_REQUEST_TYPE_ENTRY)
+      {
+        if(m_requests[request_index].target_kind == "ANCHOR")
+          m_anchor_state = TGK_GRID_LEVEL_READY;
+        else
+          m_levels[no_fill_level_state_index].state = TGK_GRID_LEVEL_READY;
+      }
+      m_requests[request_index].unresolved = false;
+    }
     return true;
   }
 
@@ -1098,6 +1533,15 @@ private:
     if(fields[4] == "LEVEL" && !IsValidGridLevelIndex(level_index))
       return false;
 
+    // B-CR-01: Mapping requires the durable finalization marker, one exact
+    // Position Identifier and a Position volume equal to the complete aggregate
+    // Deal volume, not merely "not greater than" it.
+    if(!m_requests[request_index].order_finalized ||
+       m_requests[request_index].no_fill ||
+       m_requests[request_index].final_position_identifier != fields[6] ||
+       !IsVolumeEqual(volume, m_requests[request_index].final_volume))
+      return false;
+
     if(FindPositionByIdentifier(fields[6]) >= 0 ||
        FindPositionByTicket(fields[7]) >= 0 ||
        FindPositionByTarget(fields[4], level_index) >= 0 ||
@@ -1111,7 +1555,6 @@ private:
     }
 
     int matching_deals = 0;
-    double associated_volume = 0.0;
     for(int i = 0; i < ArraySize(m_deals); i++)
     {
       if(m_deals[i].request_id != fields[1])
@@ -1119,10 +1562,8 @@ private:
       if(m_deals[i].position_identifier != fields[6])
         return false;
       matching_deals++;
-      associated_volume += m_deals[i].volume;
     }
-    if(matching_deals == 0 ||
-       volume > associated_volume + 0.00000001)
+    if(matching_deals != m_requests[request_index].final_deal_count)
       return false;
 
     if(fields[4] == "LEVEL")
@@ -1157,8 +1598,10 @@ private:
     if(fields[4] == "ANCHOR")
       m_anchor_state = TGK_GRID_LEVEL_ACTIVE;
 
+    // Keep the finalized Deal evidence after Mapping. A delayed
+    // DEAL_ADD callback must still be checked against the exact durable
+    // Deal Ticket/evidence tuple instead of being silently discarded.
     m_requests[request_index].unresolved = false;
-    RemoveDealsForRequest(fields[1]);
     return true;
   }
 
@@ -1667,6 +2110,9 @@ private:
       case TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION:
         applied = ApplyFixedLotMigration(record.payload);
         break;
+      case TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED:
+        applied = ApplyEntryOrderFinalized(record.payload);
+        break;
       default:
         return false;
     }
@@ -1778,7 +2224,7 @@ public:
        !IsSnapshotStringFieldValid(m_instance_id) ||
        !IsSnapshotStringFieldValid(m_mode == "" ? "-" : m_mode) ||
        request_count > TGK_GRID_MAPPING_MAX_POSITIONS + 1 ||
-       deal_count > TGK_GRID_MAPPING_MAX_DEALS_PER_REQUEST ||
+       deal_count > TGK_GRID_MAPPING_MAX_DURABLE_DEALS ||
        position_count > TGK_GRID_MAPPING_MAX_POSITIONS ||
        level_state_count > TGK_GRID_MAPPING_MAX_LEVELS - 1 ||
        m_level_count > TGK_GRID_MAPPING_MAX_LEVELS ||
@@ -1836,8 +2282,14 @@ public:
       string outcome = m_requests[i].has_execution_result
                        ? m_requests[i].execution_outcome
                        : "-";
+      string final_state = m_requests[i].order_finalized
+                           ? m_requests[i].final_order_state
+                           : "-";
+      string final_position = m_requests[i].order_finalized
+                              ? m_requests[i].final_position_identifier
+                              : "-";
       string record = StringFormat(
-        "%s|%s|%s|%d|%s|%I64d|%s|%s|%s|%d|%d",
+        "%s|%s|%s|%d|%s|%I64d|%s|%s|%s|%d|%d|%s|%d|%d|%s|%s|%d|%s|%s|%I64d|%I64d",
         m_requests[i].request_id,
         m_requests[i].mode,
         m_requests[i].target_kind,
@@ -1848,7 +2300,17 @@ public:
         m_requests[i].order_ticket,
         m_requests[i].deal_ticket,
         m_requests[i].has_execution_result ? 1 : 0,
-        m_requests[i].unresolved ? 1 : 0);
+        m_requests[i].unresolved ? 1 : 0,
+        m_requests[i].request_type,
+        m_requests[i].order_finalized ? 1 : 0,
+        m_requests[i].no_fill ? 1 : 0,
+        final_state,
+        final_position,
+        m_requests[i].final_deal_count,
+        DoubleToString(m_requests[i].final_volume, 16),
+        DoubleToString(m_requests[i].final_vwap, 16),
+        m_requests[i].final_time_ms,
+        m_requests[i].request_time_ms);
       string encoded = EncodeSnapshotRecord(record);
       if(encoded == "")
         return false;
@@ -1860,11 +2322,19 @@ public:
     for(int i = 0; i < deal_count; i++)
     {
       string record = StringFormat(
-        "%s|%s|%s|%s",
+        "%s|%s|%s|%s|%s|%I64d|%s|%s|%s|%s|%I64d|%d",
         m_deals[i].request_id,
+        m_deals[i].order_ticket,
         m_deals[i].deal_ticket,
         m_deals[i].position_identifier,
-        DoubleToString(m_deals[i].volume, 16));
+        m_deals[i].symbol,
+        m_deals[i].magic_number,
+        m_deals[i].deal_entry,
+        m_deals[i].deal_type,
+        DoubleToString(m_deals[i].volume, 16),
+        DoubleToString(m_deals[i].price, 16),
+        m_deals[i].deal_time_ms,
+        m_deals[i].has_full_evidence ? 1 : 0);
       string encoded = EncodeSnapshotRecord(record);
       if(encoded == "")
         return false;
@@ -1953,16 +2423,20 @@ public:
        !IsSnapshotStringFieldValid(fields[7]))
       return false;
 
-    // Legacy STATE v1 carries the 18 original header fields and therefore no
-    // Fixed Lot. STATE v2 appends the presence flag, value and migration key.
-    bool has_fixed_lot_header = false;
-    int header_count = 18;
-    if(fields[0] == TGK_GRID_MAPPING_STATE_PAYLOAD_VERSION)
-    {
-      has_fixed_lot_header = true;
-      header_count = 21;
-    }
-    else if(fields[0] != TGK_GRID_MAPPING_STATE_LEGACY_PAYLOAD_VERSION)
+    // Legacy STATE v1 carries the 18 original header fields. STATE v2 adds
+    // Fixed Lot; STATE v3 adds Deal Association v2 and finalization evidence;
+    // STATE v4 adds Request time and retained post-Mapping Deal evidence.
+    bool has_request_time_payload =
+      fields[0] == TGK_GRID_MAPPING_STATE_PAYLOAD_VERSION;
+    bool is_deal_v2_payload =
+      has_request_time_payload ||
+      fields[0] == TGK_GRID_MAPPING_STATE_DEAL_V2_PAYLOAD_VERSION;
+    bool has_fixed_lot_header = is_deal_v2_payload ||
+                                fields[0] ==
+                                  TGK_GRID_MAPPING_STATE_FIXED_LOT_PAYLOAD_VERSION;
+    int header_count = has_fixed_lot_header ? 21 : 18;
+    if(!has_fixed_lot_header &&
+       fields[0] != TGK_GRID_MAPPING_STATE_LEGACY_PAYLOAD_VERSION)
       return false;
 
     long snapshot_magic = 0;
@@ -2009,7 +2483,7 @@ public:
        last_sequence != checkpoint_sequence ||
        level_count_long > TGK_GRID_MAPPING_MAX_LEVELS ||
        request_count_long > TGK_GRID_MAPPING_MAX_POSITIONS + 1 ||
-       deal_count_long > TGK_GRID_MAPPING_MAX_DEALS_PER_REQUEST ||
+       deal_count_long > TGK_GRID_MAPPING_MAX_DURABLE_DEALS ||
        position_count_long > TGK_GRID_MAPPING_MAX_POSITIONS ||
        level_state_count_long > TGK_GRID_MAPPING_MAX_LEVELS - 1 ||
        field_count != header_count + request_count_long + deal_count_long +
@@ -2086,11 +2560,10 @@ public:
     int snapshot_computed_level_count = 0;
     if(config_epoch == 0)
     {
+      // Pre-configuration state may carry only typed INITIAL_ENTRY evidence.
       if(snapshot_has_fixed_lot ||
          mode != "" ||
          level_count_long != 0 ||
-         request_count_long != 0 ||
-         deal_count_long != 0 ||
          position_count_long != 0 ||
          level_state_count_long != 0 ||
          grid_step != 0.0 ||
@@ -2145,7 +2618,10 @@ public:
       int value_count = StringSplit(record, '|', values);
       if(record_type == 'R')
       {
-        if(value_count != 11 ||
+        int request_field_count = has_request_time_payload
+                                  ? 21
+                                  : (is_deal_v2_payload ? 20 : 11);
+        if(value_count != request_field_count ||
            request_index >= (int)request_count_long)
           return false;
 
@@ -2158,19 +2634,28 @@ public:
            (values[2] != "ANCHOR" && values[2] != "LEVEL") ||
            !ParseSignedInteger(values[3], level_index) ||
            !ParsePositiveDouble(values[4], requested_volume) ||
-           !ParsePositiveLong(values[5], request_epoch) ||
-           request_epoch != config_epoch ||
+           !IsDecimalString(values[5], true) ||
            !IsDecimalString(values[7], true) ||
            !IsDecimalString(values[8], true) ||
            !IsBooleanToken(values[9]) ||
-           !IsBooleanToken(values[10]) ||
-           values[1] != mode)
+           !IsBooleanToken(values[10]))
+          return false;
+
+        request_epoch = StringToInteger(values[5]);
+        if(request_epoch != config_epoch)
           return false;
 
         bool has_execution_result = values[9] == "1";
         bool unresolved = values[10] == "1";
         string outcome = values[6] == "-" ? "" : values[6];
-        if((values[2] == "ANCHOR" && level_index != -1) ||
+        string request_type = is_deal_v2_payload ? values[11] :
+          TGK_GRID_MAPPING_REQUEST_TYPE_ENTRY;
+        if((request_type != TGK_GRID_MAPPING_REQUEST_TYPE_ENTRY &&
+            request_type != TGK_GRID_MAPPING_REQUEST_TYPE_INITIAL_ENTRY) ||
+           (values[1] != "BUY" && values[1] != "SELL") ||
+           (request_type == TGK_GRID_MAPPING_REQUEST_TYPE_ENTRY &&
+            values[1] != mode) ||
+           (values[2] == "ANCHOR" && level_index != -1) ||
            (values[2] == "LEVEL" &&
             !IsValidGridLevelIndexForCounts(
               level_index,
@@ -2179,8 +2664,76 @@ public:
            (has_execution_result && !IsAcceptedOutcome(outcome)) ||
            (!has_execution_result &&
             (outcome != "" || values[7] != "0" || values[8] != "0" || !unresolved)) ||
-           (has_execution_result && outcome == "-"))
+           (has_execution_result && outcome == "-") ||
+           (request_type == TGK_GRID_MAPPING_REQUEST_TYPE_INITIAL_ENTRY &&
+            (request_epoch != 0 || values[2] != "ANCHOR")))
           return false;
+
+        bool order_finalized = false;
+        bool no_fill = false;
+        string final_state = "";
+        string final_position = TGK_GRID_MAPPING_FINALIZATION_NO_POSITION;
+        int final_deal_count = 0;
+        double final_volume = 0.0;
+        double final_vwap = 0.0;
+        long final_time_ms = 0;
+        long request_time_ms = 0;
+        if(has_request_time_payload &&
+           (!ParseLongText(values[20], request_time_ms) ||
+            request_time_ms < 0))
+          return false;
+        if(is_deal_v2_payload)
+        {
+          if(!IsBooleanToken(values[12]) ||
+             !IsBooleanToken(values[13]) ||
+             !IsSignedIntegerString(values[16]) ||
+             !IsNumberString(values[17], false) ||
+             !IsNumberString(values[18], false) ||
+             !ParseLongText(values[19], final_time_ms) ||
+             final_time_ms < 0)
+            return false;
+
+          order_finalized = values[12] == "1";
+          no_fill = values[13] == "1";
+          final_state = values[14];
+          final_position = values[15];
+          final_deal_count = (int)StringToInteger(values[16]);
+          final_volume = StringToDouble(values[17]);
+          final_vwap = StringToDouble(values[18]);
+
+          if(!order_finalized)
+          {
+            if(no_fill ||
+               final_state != "-" ||
+               final_position != TGK_GRID_MAPPING_FINALIZATION_NO_POSITION ||
+               final_deal_count != 0 ||
+               !IsVolumeEqual(final_volume, 0.0) ||
+               !IsVolumeEqual(final_vwap, 0.0) ||
+               final_time_ms != 0)
+              return false;
+          }
+          else
+          {
+            if(!IsTerminalOrderState(final_state) ||
+               !has_execution_result)
+              return false;
+            if(no_fill)
+            {
+              if(final_position !=
+                   TGK_GRID_MAPPING_FINALIZATION_NO_POSITION ||
+                 final_deal_count != 0 ||
+                 !IsVolumeEqual(final_volume, 0.0) ||
+                 !IsVolumeEqual(final_vwap, 0.0) ||
+                 unresolved)
+                return false;
+            }
+            else if(!IsDecimalString(final_position) ||
+                    final_deal_count <= 0 ||
+                    final_volume <= 0.0 ||
+                    final_vwap <= 0.0)
+              return false;
+          }
+        }
 
         for(int j = 0; j < request_index; j++)
         {
@@ -2199,36 +2752,90 @@ public:
         request.deal_ticket = values[8];
         request.has_execution_result = has_execution_result;
         request.unresolved = unresolved;
+        request.request_type = request_type;
+        request.request_time_ms = request_time_ms;
+        request.order_finalized = order_finalized;
+        request.no_fill = no_fill;
+        request.final_order_state = final_state;
+        request.final_position_identifier = final_position;
+        request.final_deal_count = final_deal_count;
+        request.final_volume = final_volume;
+        request.final_vwap = final_vwap;
+        request.final_time_ms = final_time_ms;
         snapshot_requests[request_index++] = request;
         if(unresolved)
           unresolved_count++;
       }
       else if(record_type == 'D')
       {
-        if(value_count != 4 ||
+        int deal_field_count = is_deal_v2_payload ? 12 : 4;
+        if(value_count != deal_field_count ||
            deal_index >= (int)deal_count_long)
           return false;
 
         int request_position = FindRequestInSnapshot(snapshot_requests, values[0]);
+        string deal_order_ticket = is_deal_v2_payload ? values[1] : "0";
+        string deal_ticket = is_deal_v2_payload ? values[2] : values[1];
+        string deal_position = is_deal_v2_payload ? values[3] : values[2];
+        string deal_volume_text = is_deal_v2_payload ? values[8] : values[3];
         double deal_volume = 0.0;
+        double deal_price = 0.0;
+        long deal_time_ms = 0;
+        bool has_full_evidence = false;
+        bool has_finalized_mapped_request =
+          request_position >= 0 &&
+          has_request_time_payload &&
+          snapshot_requests[request_position].order_finalized &&
+          !snapshot_requests[request_position].no_fill &&
+          !snapshot_requests[request_position].unresolved;
         if(request_position < 0 ||
-           !snapshot_requests[request_position].unresolved ||
+           (!snapshot_requests[request_position].unresolved &&
+            !has_finalized_mapped_request) ||
            !snapshot_requests[request_position].has_execution_result ||
            !IsAcceptedOutcome(snapshot_requests[request_position].execution_outcome) ||
-           !IsDecimalString(values[1]) ||
-           !IsDecimalString(values[2]) ||
-           !ParsePositiveDouble(values[3], deal_volume))
+           !IsDecimalString(deal_order_ticket, true) ||
+           !IsDecimalString(deal_ticket) ||
+           !IsDecimalString(deal_position) ||
+           !ParsePositiveDouble(deal_volume_text, deal_volume))
           return false;
+
+        if(is_deal_v2_payload)
+        {
+          long deal_magic = 0;
+          if(!IsBooleanToken(values[11]) ||
+             values[4] != m_symbol ||
+             !ParseMagic(values[5], deal_magic) ||
+             deal_magic != m_magic_number ||
+             values[6] != "IN" ||
+             values[7] != snapshot_requests[request_position].mode)
+            return false;
+
+          has_full_evidence = values[11] == "1";
+          if(has_full_evidence)
+          {
+            if(!IsDecimalString(deal_order_ticket) ||
+               !ParsePositiveDouble(values[9], deal_price) ||
+               !ParseLongText(values[10], deal_time_ms) ||
+               deal_time_ms < 0 ||
+               deal_order_ticket !=
+                 snapshot_requests[request_position].order_ticket)
+              return false;
+          }
+          else if(deal_order_ticket != "0" ||
+                  !IsVolumeEqual(StringToDouble(values[9]), 0.0) ||
+                  values[10] != "0")
+            return false;
+        }
 
         int request_deal_count = 0;
         double associated_volume = deal_volume;
         for(int j = 0; j < deal_index; j++)
         {
-          if(snapshot_deals[j].deal_ticket == values[1])
+          if(snapshot_deals[j].deal_ticket == deal_ticket)
             return false;
           if(snapshot_deals[j].request_id == values[0])
           {
-            if(snapshot_deals[j].position_identifier != values[2])
+            if(snapshot_deals[j].position_identifier != deal_position)
               return false;
             request_deal_count++;
             associated_volume += snapshot_deals[j].volume;
@@ -2240,9 +2847,18 @@ public:
           return false;
 
         snapshot_deals[deal_index].request_id = values[0];
-        snapshot_deals[deal_index].deal_ticket = values[1];
-        snapshot_deals[deal_index].position_identifier = values[2];
+        snapshot_deals[deal_index].order_ticket = deal_order_ticket;
+        snapshot_deals[deal_index].deal_ticket = deal_ticket;
+        snapshot_deals[deal_index].position_identifier = deal_position;
+        snapshot_deals[deal_index].symbol = m_symbol;
+        snapshot_deals[deal_index].magic_number = m_magic_number;
+        snapshot_deals[deal_index].deal_entry = "IN";
+        snapshot_deals[deal_index].deal_type =
+          snapshot_requests[request_position].mode;
         snapshot_deals[deal_index].volume = deal_volume;
+        snapshot_deals[deal_index].price = deal_price;
+        snapshot_deals[deal_index].deal_time_ms = deal_time_ms;
+        snapshot_deals[deal_index].has_full_evidence = has_full_evidence;
         deal_index++;
       }
       else if(record_type == 'P')
@@ -2282,6 +2898,17 @@ public:
               snapshot_upper_level_count)))
           return false;
 
+        // B-CR-01: a durable Mapping requires finalized fill evidence, the
+        // exact final Position Identifier and the exact aggregate volume.
+        if(!snapshot_requests[request_position].order_finalized ||
+           snapshot_requests[request_position].no_fill ||
+           snapshot_requests[request_position].final_position_identifier !=
+             values[5] ||
+           !IsVolumeEqual(
+             position_volume,
+             snapshot_requests[request_position].final_volume))
+          return false;
+
         for(int j = 0; j < position_index; j++)
         {
           if(snapshot_positions[j].request_id == values[0] ||
@@ -2292,10 +2919,16 @@ public:
             return false;
         }
 
-        for(int j = 0; j < deal_index; j++)
+        // STATE v4 retains finalized Deal evidence after Mapping. Older
+        // STATE v1-v3 snapshots intentionally remain readable with their
+        // historical prune-after-Mapping representation.
+        if(!has_request_time_payload)
         {
-          if(snapshot_deals[j].request_id == values[0])
-            return false;
+          for(int j = 0; j < deal_index; j++)
+          {
+            if(snapshot_deals[j].request_id == values[0])
+              return false;
+          }
         }
 
         snapshot_positions[position_index].request_id = values[0];
@@ -2374,7 +3007,17 @@ public:
         }
       }
       if(snapshot_requests[i].unresolved == (mapped_position >= 0))
-        return false;
+      {
+        // A durable normal no-fill resolution clears the Request without a
+        // Mapping; every other resolved/unresolved combination fails closed.
+        bool is_resolved_no_fill =
+          snapshot_requests[i].order_finalized &&
+          snapshot_requests[i].no_fill &&
+          !snapshot_requests[i].unresolved &&
+          mapped_position < 0;
+        if(!is_resolved_no_fill)
+          return false;
+      }
     }
 
     for(int i = 0; i < position_index; i++)
@@ -2417,6 +3060,115 @@ public:
     if((snapshot_anchor_state == TGK_GRID_LEVEL_ACTIVE) !=
        has_anchor_mapping)
       return false;
+
+    // Validate every durable finalization against the persisted evidence. A
+    // legacy v1/v2 snapshot that still carries unresolved provisional Deals
+    // cannot prove the exact Order/Price fields, so it fails closed instead of
+    // fabricating the missing evidence.
+    for(int i = 0; i < request_index; i++)
+    {
+      if(is_deal_v2_payload)
+      {
+        if(snapshot_requests[i].order_finalized)
+        {
+          // A durable Position Mapping does not replace finalized Deal
+          // evidence in STATE v4; the exact rows remain available for late
+          // callback correlation and must still re-derive finalization.
+          bool has_mapping = false;
+          for(int k = 0; k < position_index; k++)
+          {
+            if(snapshot_positions[k].request_id ==
+               snapshot_requests[i].request_id)
+            {
+              has_mapping = true;
+              break;
+            }
+          }
+          // STATE v1-v3 snapshots pruned Deal rows after Mapping. Keep
+          // those historical snapshots readable, but STATE v4 validates and
+          // retains the exact Deal set for late callback correlation.
+          int retained_deal_count = 0;
+          for(int j = 0; j < deal_index; j++)
+          {
+            if(snapshot_deals[j].request_id ==
+               snapshot_requests[i].request_id)
+              retained_deal_count++;
+          }
+          // Legacy STATE v1-v3 snapshots may have pruned Deal rows after
+          // Mapping. STATE v4 must retain the complete positive-fill Deal set;
+          // a mapped v4 snapshot with missing evidence is corrupt and fails closed.
+          if(has_mapping && !has_request_time_payload)
+            continue;
+
+          int finalized_deals = 0;
+          double finalized_volume = 0.0;
+          double priced_volume = 0.0;
+          string finalized_position = "";
+          for(int j = 0; j < deal_index; j++)
+          {
+            if(snapshot_deals[j].request_id !=
+               snapshot_requests[i].request_id)
+              continue;
+            if(!snapshot_deals[j].has_full_evidence ||
+               snapshot_deals[j].order_ticket !=
+                 snapshot_requests[i].order_ticket)
+              return false;
+            if(finalized_deals == 0)
+              finalized_position =
+                snapshot_deals[j].position_identifier;
+            else if(finalized_position !=
+                    snapshot_deals[j].position_identifier)
+              return false;
+            finalized_deals++;
+            finalized_volume += snapshot_deals[j].volume;
+            priced_volume += snapshot_deals[j].volume *
+                             snapshot_deals[j].price;
+          }
+
+          if(snapshot_requests[i].no_fill)
+          {
+            if(finalized_deals != 0)
+              return false;
+          }
+          else
+          {
+            if(finalized_deals !=
+                 snapshot_requests[i].final_deal_count ||
+               finalized_position !=
+                 snapshot_requests[i].final_position_identifier ||
+               !IsVolumeEqual(
+                 finalized_volume,
+                 snapshot_requests[i].final_volume))
+              return false;
+
+            double recomputed_vwap = priced_volume / finalized_volume;
+            if(MathAbs(recomputed_vwap -
+                       snapshot_requests[i].final_vwap) >
+               0.000001 * (1.0 + MathAbs(recomputed_vwap)))
+              return false;
+          }
+        }
+      }
+      else if(snapshot_requests[i].unresolved)
+      {
+        for(int j = 0; j < deal_index; j++)
+        {
+          if(snapshot_deals[j].request_id ==
+             snapshot_requests[i].request_id)
+            return false;
+        }
+      }
+    }
+
+    if(config_epoch == 0 && request_index > 0)
+    {
+      for(int i = 0; i < request_index; i++)
+      {
+        if(snapshot_requests[i].request_type !=
+           TGK_GRID_MAPPING_REQUEST_TYPE_INITIAL_ENTRY)
+          return false;
+      }
+    }
 
     if(ArrayResize(m_requests, request_index) != request_index ||
        ArrayResize(m_deals, deal_index) != deal_index ||
@@ -2784,6 +3536,149 @@ public:
     return true;
   }
 
+  // Read-only Deal evidence lookup for the Correlator's idempotency check.
+  // A found Deal is returned exactly as persisted; the Correlator compares the
+  // full tuple and never overwrites or double-counts it.
+  bool TryGetDealEvidence(
+    string deal_ticket,
+    STGKGridMappingDealState &deal,
+    bool &found)
+  {
+    STGKGridMappingDealState cleared;
+    deal = cleared;
+    found = false;
+
+    if(!m_initialized || m_failed || !IsDecimalString(deal_ticket))
+      return false;
+
+    int index = FindDeal(deal_ticket);
+    if(index < 0)
+      return true;
+
+    deal = m_deals[index];
+    found = true;
+    return true;
+  }
+
+  // Typed read-only completed-fill projection for WP-06C. Only a durable
+  // finalization exposes it; a provisional Deal set never does.
+  bool TryGetCompletedFillProjection(
+    bool &has_projection,
+    STGKGridCompletedFillProjection &projection)
+  {
+    projection.request_id = "";
+    projection.request_type = "";
+    projection.target_kind = "";
+    projection.level_index = -1;
+    projection.order_ticket = "";
+    projection.position_identifier = "";
+    projection.deal_count = 0;
+    projection.aggregate_volume = 0.0;
+    projection.fill_price = 0.0;
+    projection.finalized = false;
+    projection.no_fill = false;
+    has_projection = false;
+
+    if(!IsEvidenceViewHealthy())
+      return false;
+
+    // More than one completed Request may remain in durable history after
+    // no-fill retries or later Grid entries. Requests are appended in durable
+    // Journal order and only one may be unresolved at a time, so the last
+    // finalized Request in this projection is the latest completion.
+    int projection_index = -1;
+    for(int i = 0; i < ArraySize(m_requests); i++)
+    {
+      if(m_requests[i].order_finalized)
+        projection_index = i;
+    }
+
+    if(projection_index < 0)
+      return true;
+
+    if(!IsToken(m_requests[projection_index].request_id) ||
+       !IsDecimalString(m_requests[projection_index].order_ticket) ||
+       !IsFinalizationStatus(m_requests[projection_index].no_fill
+                             ? "NO_FILL"
+                             : (m_requests[projection_index].final_order_state ==
+                                "FILLED"
+                                ? "FILLED"
+                                : "PARTIAL")))
+      return false;
+
+    projection.request_id = m_requests[projection_index].request_id;
+    projection.request_type = m_requests[projection_index].request_type;
+    projection.target_kind = m_requests[projection_index].target_kind;
+    projection.level_index = m_requests[projection_index].level_index;
+    projection.order_ticket = m_requests[projection_index].order_ticket;
+    projection.position_identifier =
+      m_requests[projection_index].final_position_identifier;
+    projection.deal_count = m_requests[projection_index].final_deal_count;
+    projection.aggregate_volume =
+      m_requests[projection_index].final_volume;
+    projection.fill_price = m_requests[projection_index].final_vwap;
+    projection.finalized = true;
+    projection.no_fill = m_requests[projection_index].no_fill;
+    has_projection = true;
+    return true;
+  }
+
+  // Exact-ticket lookup for late callbacks after finalization/Mapping. The
+  // returned Request retains its finalized fill-set metadata and Deal evidence.
+  bool TryGetFinalizedRequestForOrderTicket(
+    string order_ticket,
+    bool &has_finalized_request,
+    STGKGridMappingRequestState &request)
+  {
+    STGKGridMappingRequestState cleared;
+    request = cleared;
+    has_finalized_request = false;
+
+    if(!IsEvidenceViewHealthy() ||
+       !IsDecimalString(order_ticket))
+      return false;
+
+    int found_index = -1;
+    for(int i = 0; i < ArraySize(m_requests); i++)
+    {
+      if(!m_requests[i].order_finalized ||
+         m_requests[i].order_ticket != order_ticket)
+        continue;
+      if(found_index >= 0)
+        return false;
+      found_index = i;
+    }
+
+    if(found_index < 0)
+      return true;
+
+    request = m_requests[found_index];
+    has_finalized_request = true;
+    return true;
+  }
+
+  bool HasNoFillFinalizationForOrderTicket(
+    string order_ticket,
+    bool &has_no_fill_finalization)
+  {
+    has_no_fill_finalization = false;
+    if(!IsEvidenceViewHealthy() ||
+       !IsDecimalString(order_ticket))
+      return false;
+
+    for(int i = 0; i < ArraySize(m_requests); i++)
+    {
+      if(m_requests[i].order_finalized &&
+         m_requests[i].no_fill &&
+         m_requests[i].order_ticket == order_ticket)
+      {
+        has_no_fill_finalization = true;
+        return true;
+      }
+    }
+    return true;
+  }
+
   int RequestCount()
   {
     return ArraySize(m_requests);
@@ -2913,7 +3808,7 @@ public:
     request = cleared;
     has_unresolved_request = false;
 
-    if(!IsRuntimeViewHealthy())
+    if(!IsEvidenceViewHealthy())
       return false;
 
     int unresolved_index = -1;
@@ -2930,9 +3825,16 @@ public:
       return true;
 
     bool is_anchor = m_requests[unresolved_index].target_kind == "ANCHOR";
+    bool is_initial = m_requests[unresolved_index].request_type ==
+      TGK_GRID_MAPPING_REQUEST_TYPE_INITIAL_ENTRY;
     if(!IsToken(m_requests[unresolved_index].request_id) ||
-       m_requests[unresolved_index].config_epoch != m_config_epoch ||
-       m_requests[unresolved_index].mode != m_mode ||
+       (is_initial
+        ? (m_requests[unresolved_index].config_epoch != 0)
+        : (m_requests[unresolved_index].config_epoch != m_config_epoch ||
+           m_requests[unresolved_index].mode != m_mode)) ||
+       (m_requests[unresolved_index].request_type !=
+          TGK_GRID_MAPPING_REQUEST_TYPE_ENTRY &&
+        !is_initial) ||
        !MathIsValidNumber(m_requests[unresolved_index].requested_volume) ||
        m_requests[unresolved_index].requested_volume <= 0.0)
       return false;

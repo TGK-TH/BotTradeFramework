@@ -513,7 +513,16 @@ public:
 
     if(!storage.Append(
       TGK_GRID_MAPPING_RECORD_DEAL_ASSOCIATION,
-      StringFormat("v1|%s|900002|500001|0.01", request_id)))
+      StringFormat(
+        "v2|DEAL_ASSOCIATION|%s|900001|900002|500001|%s|%I64d|IN|BUY|0.01|4000.0|1700000000000",
+        request_id,
+        g_symbol,
+        g_magic)) ||
+       !storage.Append(
+         TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED,
+         StringFormat(
+           "v1|ENTRY_ORDER_FINALIZED|%s|900001|FILLED|500001|1|0.01|4000.0|FILLED|1700000000000",
+           request_id)))
       return false;
 
     return storage.Append(

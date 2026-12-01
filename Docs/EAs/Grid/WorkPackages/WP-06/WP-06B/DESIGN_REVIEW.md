@@ -3,7 +3,7 @@
 Updated: 2026-11-30  
 Status: **CTO DESIGN SIGN-OFF — APPROVED (2026-11-30)**  
 Product Owner decision: **D-06-07 APPROVED (2026-11-30)**  
-Implementation authorization: **NOT AUTHORIZED**
+Implementation authorization: **AUTHORIZED by Product Owner (2026-11-30); Freebuff selected initially, ChatGPT now continuing the uncommitted work after Freebuff quota exhaustion.**
 
 ## 1. Review Scope
 
@@ -82,9 +82,9 @@ Required correction:
 WP-06A's `TGK_GridV1.mq5` has no `OnTimer` or event queue. WP-06B requires processing outside `OnTradeTransaction`, including startup recovery when no tick arrives.
 
 Required correction:
-- `OnTradeTransaction` only enqueues the exact `trans.deal` ticket into a fixed-capacity queue (128) or sets a dirty flag. No History API, Reducer mutation, Journal append, Snapshot scan or Position scan in the callback.
+- `OnTradeTransaction` only enqueues exact `trans.deal` plus `trans.order` as a callback hint into a fixed-capacity queue (128), or sets a dirty flag. The persisted Request Order Ticket and `DEAL_ORDER` remain authoritative. No History API, Reducer mutation, Journal append, Snapshot scan or Position scan in the callback.
 - Add a serialized `OnTimer` worker (CTO proposal: 1-second cadence) and start it for both READY and WAIT_INITIAL_ENTRY runtime states; kill it on `OnDeinit`.
-- Process at most 32 newly queued/newly persisted Deal evidence records per cycle. Queue overflow sets an explicit recovery-needed flag and forces bounded exact-order History recovery.
+- Process at most 32 newly queued/newly persisted Deal evidence records per cycle. Queue overflow sets an explicit recovery-needed flag and forces bounded exact-order History recovery. While an accepted Request remains unresolved, poll its exact Order each timer cycle even without a callback so missed events and terminal no-fill are detected.
 - Clarify retry semantics: the maximum 3 attempts should count failed/incomplete full History acquisition attempts, not successful pagination cycles. A successful bounded scan may require multiple 32-record persistence cycles (up to the 256-record window); already persisted exact Deal evidence is skipped idempotently on subsequent cycles.
 
 ### MAJOR — B-MJ-05: Bounded History scan needs an exact completeness algorithm
@@ -150,4 +150,20 @@ Every test remains no-trade and uses fake Event/History/Deal/Reducer/Snapshot po
 
 ## 6. Review Disposition
 
-**APPROVED — CTO DESIGN / CONTRACT SIGN-OFF (2026-11-30).** The Product Owner decision is recorded as D-06-07; SPEC.md and TEST_PLAN.md now define terminal fill/no-fill outcomes, durable finalization, duplicate idempotency, schema/version compatibility, serialized worker and exact History completeness, plus the WP-05C/WP-06C handoff boundary. Findings B-CR-01 through B-MJ-07 are accepted as mandatory implementation requirements and are reflected in the updated contract and tests. Approval is limited to design readiness. WP-06B implementation remains NOT AUTHORIZED pending a separate explicit Product Owner authorization.
+**APPROVED — CTO DESIGN / CONTRACT SIGN-OFF (2026-11-30).** The Product Owner decision is recorded as D-06-07; SPEC.md and TEST_PLAN.md now define terminal fill/no-fill outcomes, durable finalization, duplicate idempotency, schema/version compatibility, serialized worker and exact History completeness, plus the WP-05C/WP-06C handoff boundary. Findings B-CR-01 through B-MJ-07 are accepted as mandatory implementation requirements and are reflected in the updated contract and tests. The design sign-off remains the governing technical contract. Product Owner subsequently authorized WP-06B implementation on 2026-11-30; implementation is IN PROGRESS. This authorization does not authorize WP-06C–E.
+
+## 7. CR-01..CR-03 Remediation Contract Addendum (2026-11-30)
+
+This addendum records the technical choices used to remediate the formal code-review findings without changing Product Owner trading behavior:
+
+- **CR-01:** Keep full finalized Deal Association evidence after Position Mapping in STATE v4. A late callback for a mapped positive-fill Order is checked against the exact terminal History Order, exact `DEAL_ORDER`, every durable Deal evidence tuple and the final count/Position Identifier/aggregate volume/VWAP. Exact duplicate is a no-op; unseen or changed evidence is Recovery Error. If evidence was already released after Position close, an owned Order without a retained finalized Request fails closed rather than being discarded.
+- **CR-02:** A terminal positive-fill History Order must expose `ORDER_POSITION_ID > 0` and that identifier must equal the single Position Identifier across all matching Deals. Terminal no-fill may have Position Identifier zero.
+- **CR-03:** Entry Intent v3 persists `request_time_ms` from `TimeTradeServer()` immediately before Intent append / market request. STATE v4 persists it. History Order setup time may be at most 2 seconds earlier than the Request timestamp, allowing for second-level MT5 Order setup resolution. Entry Intent v1/v2 and STATE v1/v2/v3 remain readable; an unresolved legacy Request without time evidence fails closed.
+- STATE v4 retains mapped Deal evidence within a 1,000-row per-Instance Snapshot cap, aligned with the 1,000 Position Mapping limit; exceeding the cap fails closed before evidence is appended. The separate 256-record History recovery-window cap is unchanged.
+
+These are implementation-level resolutions of CR-01..CR-03. They do not constitute runtime verification or a repeat CTO Formal Code Review approval. Product Owner must run the remediation tests and no-trade regression before the next formal review.
+
+
+## CR-05 Implementation Contract Follow-up — 2026-12-01
+
+The approved design's single 128-entry callback queue is implemented with a bounded secondary evidence buffer of 128 entries. This is an implementation-level refinement, not a product behavior change. Every callback accepted into either buffer retains its exact Deal Ticket and callback Order hint. The serialized worker resolves actual DEAL_ORDER and accounts for each retained event before clearing overflow state. If the total bounded capacity of 256 is exhausted, the event cannot be retained and the worker fails closed as Recovery Error. No full-account History scan is introduced. Runtime verification remains pending.
