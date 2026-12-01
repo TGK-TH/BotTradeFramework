@@ -1,7 +1,7 @@
 # WP-06 — Design Decisions / Open Questions
 
 อัปเดต: 2026-12-01
-สถานะ: WP-06A DONE; WP-06B DONE with CTO Formal Code Review APPROVED (CR-01..CR-06; 11 affected programs compile 0 errors/0 warnings; PO reports all current Grid tests PASS). WP-06C Design/Planning authorized; D-06-08 approved. WP-06C implementation NOT authorized. WP-06D/E not authorized.
+สถานะ: WP-06A DONE; WP-06B DONE with CTO Formal Code Review APPROVED (CR-01..CR-06; 11 affected programs compile 0 errors/0 warnings; PO reports all current Grid tests PASS). WP-06C Design/Planning complete; D-06-08..D-06-10 approved. WP-06C.1 implementation authorized 2026-12-01; WP-06C.2 not authorized. WP-06D/E not authorized.
 
 ## Confirmed Product Constraints
 - Goal: operational functional Grid V1 in MT5 Strategy Tester before Demo.

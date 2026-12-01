@@ -1,6 +1,6 @@
 # WP-06 — Production EA Integration Architecture
 
-สถานะ: WP-06A/B DONE; WP-06B CTO Formal Code Review APPROVED (CR-01..CR-06; PO-reported Grid tests PASS; 11 affected programs compile 0 errors/0 warnings). WP-06C Design/Planning authorized 2026-12-01; implementation NOT authorized. WP-06D/E unauthorized.
+สถานะ: WP-06A/B DONE; WP-06B CTO Formal Code Review APPROVED (CR-01..CR-06; PO-reported Grid tests PASS; 11 affected programs compile 0 errors/0 warnings). WP-06C.1 implementation authorized 2026-12-01; WP-06C.2 and WP-06D/E unauthorized.
 อัปเดต: 2026-12-01
 
 ## 1. Runtime Composition
@@ -100,4 +100,4 @@ Instance ID, Symbol, Magic, lifecycle/gate state, Config Epoch, Request ID/type,
 - D-06-05 exact Hedging Tester execution contract: WP-06E verifies the declared configuration; multiple Position IDs per Request stops acceptance.
 - D-06-06 genuine EA/Terminal restart proof: separate research/validation card, not WP-06E claim or implementation prerequisite.
 - D-06-10 Manual Mapping recovery capability: Product Owner approved 2026-12-01; Automatic Mapping first, future Manual resolver seam for provably owned Positions only, same validation and canonical durable Mapping path, UI deferred.
-- WP-06A/B are Done. WP-06B CR-01..CR-06 accepted; PO reports all current Grid tests PASS; 11 affected programs compile 0 errors/0 warnings; CTO Formal Code Review APPROVED (2026-12-01). WP-06C Design/Planning authorized 2026-12-01, but implementation still requires separate explicit PO authorization and a fresh no-trade Grid Regression PASS. WP-06D/E remain unauthorized and require separate approval.
+- WP-06A/B are Done. WP-06B CR-01..CR-06 accepted; PO reports all current Grid tests PASS; 11 affected programs compile 0 errors/0 warnings; CTO Formal Code Review APPROVED (2026-12-01). WP-06C.1 implementation authorized 2026-12-01 after the PO-reported full no-trade Grid Regression PASS following WP-06B CR-06; WP-06C.2 remains unauthorized. WP-06D/E remain unauthorized and require separate approval.

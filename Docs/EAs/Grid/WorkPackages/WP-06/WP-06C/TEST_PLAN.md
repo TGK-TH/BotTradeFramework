@@ -1,6 +1,6 @@
 # WP-06C — Test Plan
 
-สถานะ: CTO Design / Planning IN PROGRESS — D-06-03 and D-06-08 approved; implementation NOT authorized
+สถานะ: WP-06C.1 implementation authorized by Product Owner on 2026-12-01; WP-06C.2 remains unauthorized
 
 ## Preconditions
 - WP-06A/B interfaces and WP-05A/B/C contracts available.

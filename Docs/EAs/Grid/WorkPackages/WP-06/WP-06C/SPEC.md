@@ -1,6 +1,6 @@
 # WP-06C — Initial Anchor & Grid Entry Runtime
 
-สถานะ: CTO Design / Planning IN PROGRESS — D-06-03 and D-06-08..D-06-10 Product Owner-approved; implementation NOT authorized
+สถานะ: WP-06C.1 implementation authorized by Product Owner on 2026-12-01; WP-06C.2 implementation not yet authorized
 
 ## Objective
 เชื่อม Initial Entry และ normal Grid candidate flow เข้ากับ Entry Execution Pipeline เพื่อสร้าง Anchor จาก fill จริง และเปิด Position สำหรับ Grid Level ที่ eligible ภายใต้ contract หนึ่ง Request ต่อหนึ่ง Position Identifier

@@ -1,7 +1,7 @@
 # WP-06C — CTO Design Review
 
 วันที่: 2026-12-01
-สถานะ: DESIGN IN PROGRESS — D-06-03 and D-06-08..D-06-10 PO-approved; implementation NOT authorized
+สถานะ: DESIGN COMPLETE — D-06-03 and D-06-08..D-06-10 PO-approved; WP-06C.1 implementation authorized 2026-12-01; WP-06C.2 not authorized
 
 ## 1. Review Scope and Evidence
 

@@ -487,4 +487,4 @@ CR-01 / A-27 เพิ่มกรณี legacy Fixed Lot migration ที่ Co
 
 **Test inventory ณ 2026-11-30:** ตรวจ Directory จริงพบ 25 `.mq5` files ใน `Experts/TGK/Tests/Grids/` (รวม no-trade tests, `test_grid_trade_event_probe.mq5` และ Demo Integration test); จำนวนไฟล์ไม่ใช่จำนวน Test IDs. ก่อนจัดชุด Regression ใหม่ให้ตรวจรายการไฟล์จริงเสมอ.
 
-**สถานะถัดไป (อัปเดต 2026-12-01):** WP-06B DONE หลัง PO-reported Grid tests PASS และ CTO Formal Code Review APPROVED. WP-06C Design/Planning ได้รับอนุญาตแล้ว; Implementation ยังไม่อนุญาตจนกว่า Product Owner จะอนุมัติแยกต่างหาก.
+**สถานะถัดไป (อัปเดต 2026-12-01):** WP-06B DONE หลัง PO-reported Grid tests PASS และ CTO Formal Code Review APPROVED. WP-06C Design/Planning เสร็จแล้ว; Product Owner อนุมัติ Implement WP-06C.1 เมื่อ 2026-12-01; WP-06C.2 ยังไม่ได้รับอนุญาต.
