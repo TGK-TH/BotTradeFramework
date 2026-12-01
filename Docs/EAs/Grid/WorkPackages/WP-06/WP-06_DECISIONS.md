@@ -82,11 +82,13 @@
 - The Intent snapshot is temporary in-flight evidence, not a second canonical configuration store. Successful Bootstrap promotes the captured values into the existing canonical Reducer/Journal/Snapshot authority.
 - WP-06C must preserve D-06-04 ownership: do not reimplement legacy Fixed Lot migration or create a parallel Fixed Lot persistence path.
 
-## Open Product Decision — OQ-06C-01: Initial Fill Slippage Outside Bounds
-- Scenario: the executable quote is inside the captured inclusive Bounds when Initial Entry is sent, but actual Deal VWAP slips outside Lower/Upper Bound.
-- Technical constraint: current Grid geometry calculation requires Anchor within Bounds; silently shifting Bounds is prohibited by the hard-Bounds contract.
-- CTO recommendation: Recovery Error; preserve Deal/Position evidence; do not fabricate geometry, shift Bounds or automatically close the Position. Require explicit recovery.
-- Status: awaiting Product Owner decision. WP-06C.1 acceptance/test for this edge case remains open until approved.
+## D-06-09 — Initial Fill Slippage Outside Captured Bounds
+- Approved by Product Owner on 2026-12-01.
+- Scenario: the Initial Entry executable quote is inside the inclusive Bounds captured in its durable Initial Intent, but the actual completed-fill Deal VWAP is outside those captured Bounds because of slippage.
+- Required behavior: enter Recovery Error (Fail Closed). Preserve all durable Deal and Position evidence for explicit recovery.
+- Do not shift, widen, or otherwise mutate the captured Bounds; do not fabricate Grid geometry or promote an Anchor outside Bounds; do not automatically close the resulting Position.
+- Keep the Entry Gate closed until an explicit recovery procedure resolves the condition. Existing evidence must remain available; no automatic retry or compensating trade is implied.
+- Rationale: preserve the approved hard-Bounds contract and avoid inventing geometry or taking an unapproved position-closing action.
 
 ## WP-06 Contract Summary
 - WP-06A: canonical-first startup, D-06-04 Fixed Lot schema amendment + safe legacy migration (dedicated journal record, Reducer projection and versioned Snapshot compatibility), Lifecycle mirror validation, stable Position reconciliation and gate release.

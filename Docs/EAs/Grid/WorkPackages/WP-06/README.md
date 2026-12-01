@@ -63,7 +63,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 ## Work Package Documents
 - [WP-06A SPEC](WP-06A/SPEC.md) · [TEST_PLAN](WP-06A/TEST_PLAN.md)
 - [WP-06B SPEC](WP-06B/SPEC.md) · [TEST_PLAN](WP-06B/TEST_PLAN.md) · [CTO DESIGN REVIEW](WP-06B/DESIGN_REVIEW.md) — DESIGN APPROVED (2026-11-30; D-06-07 PO-approved) · [IMPLEMENTATION REPORT](WP-06B/IMPLEMENTATION_REPORT.md) · [CODE REVIEW](WP-06B/CODE_REVIEW.md) — APPROVED (CR-01..CR-06 accepted; 2026-12-01)
-- [WP-06C SPEC](WP-06C/SPEC.md) · [TEST_PLAN](WP-06C/TEST_PLAN.md) · [CTO DESIGN REVIEW](WP-06C/DESIGN_REVIEW.md) — CTO Design/Planning in progress; D-06-08 PO-approved (2026-12-01); implementation NOT authorized. Open PO decision: OQ-06C-01 Initial fill VWAP slips outside captured Bounds. Trello: [#21 parent](https://trello.com/c/MmnD8CYg/21-wp-06c-initial-anchor-grid-entry-runtime) · [#26 C.1](https://trello.com/c/ecgeyTJ3/26-wp-06c1-initial-entry-atomic-bootstrap) · [#27 C.2](https://trello.com/c/P71HAXeY/27-wp-06c2-normal-entry-runtime-position-mapping).
+- [WP-06C SPEC](WP-06C/SPEC.md) · [TEST_PLAN](WP-06C/TEST_PLAN.md) · [CTO DESIGN REVIEW](WP-06C/DESIGN_REVIEW.md) — CTO Design/Planning in progress; D-06-08 and D-06-09 PO-approved (2026-12-01); OQ-06C-01 resolved; implementation NOT authorized. Trello: [#21 parent](https://trello.com/c/MmnD8CYg/21-wp-06c-initial-anchor-grid-entry-runtime) · [#26 C.1](https://trello.com/c/ecgeyTJ3/26-wp-06c1-initial-entry-atomic-bootstrap) · [#27 C.2](https://trello.com/c/P71HAXeY/27-wp-06c2-normal-entry-runtime-position-mapping).
 - [WP-06D SPEC](WP-06D/SPEC.md) · [TEST_PLAN](WP-06D/TEST_PLAN.md)
 - [WP-06E SPEC](WP-06E/SPEC.md) · [TEST_PLAN](WP-06E/TEST_PLAN.md)
 

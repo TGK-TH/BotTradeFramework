@@ -150,15 +150,20 @@ The worker must not assume one OnTick and one OnTimer are independent cycles. Tr
 
 Design/planning may proceed in parallel. Implementation, PO runtime verification and CTO Formal Review are sequential: C.1 must close before C.2 implementation begins.
 
-## 7. Product Owner Decision Still Required
+## 7. Product Owner Decision — Resolved
 
-**Initial fill slippage outside captured Bounds.**
+**D-06-09: Initial fill slippage outside captured Bounds (PO-approved 2026-12-01).**
 
-An Initial market request may be sent while the executable quote is inside Bounds, but the actual fill can slip outside the captured Bounds. Existing geometry validation requires Anchor to be within Lower/Upper Bounds.
+An Initial market request may be sent while the executable quote is inside Bounds, but the actual completed-fill Deal VWAP can slip outside the immutable Bounds captured in the Initial Intent. Existing geometry validation requires Anchor to be within Lower/Upper Bounds.
 
-CTO recommendation: fail closed with Recovery Error; do not shift Bounds, fabricate geometry, or automatically close the Position. Preserve all Deal/Position evidence for explicit recovery. This avoids silently changing the approved hard-Bounds behavior, but leaves a live Position requiring manual intervention.
+The Product Owner approved the CTO recommendation:
+- Enter Recovery Error (Fail Closed).
+- Preserve all durable Deal and Position evidence.
+- Do not shift/widen Bounds, fabricate Grid geometry, or promote an out-of-Bounds Anchor.
+- Do not automatically close the resulting Position.
+- Keep the Entry Gate closed until an explicit recovery procedure resolves the condition.
 
-Implementation cannot finalize this edge case until PO accepts or revises the recommendation.
+This decision resolves OQ-06C-01 and unblocks the C.1 design contract and Test C-49. It does not authorize WP-06C implementation.
 
 ## 8. Safety and Validation Boundaries
 - No Trade Requests in Unit Tests.

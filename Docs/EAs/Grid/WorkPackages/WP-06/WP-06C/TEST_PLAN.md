@@ -61,7 +61,7 @@
 | C-47 | Legacy standalone GridEntryMappingStorage schema v1-v3 files are read after its proposed v4 upgrade | Backward-compatible replay with per-schema record-type bounds |
 | C-48 | Restart with Initial Intent but no durable Execution Result | Recovery Error because send outcome is ambiguous; never resubmit automatically |
 
-| C-49 | Initial Deal VWAP is outside captured Bounds due to slippage | Expected behavior is blocked pending PO decision OQ-06C-01; no Bounds shift or auto-close before approval |
+| C-49 | Initial Deal VWAP is outside captured Bounds due to slippage | Recovery Error; preserve Deal/Position evidence; no Anchor/geometry promotion, Bounds shift, or automatic close; Entry Gate remains closed pending explicit recovery |
 
 ## Regression
 - Entry Adapter/Pipeline and accepted-request persistence

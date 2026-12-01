@@ -212,7 +212,7 @@ WP-06A/B design contracts and focused test plans are complete. WP-06C Design/Pla
 |---|---|---|---|
 | WP-06A | Production EA Bootstrap & Recovery Gate | DONE (PO-reported Compile/Runtime PASS; CTO Review APPROVED, 2026-11-30) | Production EA shell, canonical-first restore, D-06-04 Fixed Lot schema/migration, Lifecycle mirror validation and WP-05C gate |
 | WP-06B | Trade Event Intake & Entry Deal Correlation | DONE (CR-01..CR-06 accepted; Product Owner-reported Grid Regression PASS; CTO Formal Code Review APPROVED 2026-12-01) | Bounded callback intake, exact Order→Deal correlation, durable idempotent evidence and History fallback |
-| WP-06C | Initial Anchor & Grid Entry Runtime | CTO Design/Planning IN PROGRESS (D-06-08 approved; OQ-06C-01 pending; implementation not authorized) | Typed Initial Intent, atomic Bootstrap from actual fill and normal Grid candidate pipeline |
+| WP-06C | Initial Anchor & Grid Entry Runtime | CTO Design/Planning IN PROGRESS (D-06-08 and D-06-09 approved; OQ-06C-01 resolved; implementation not authorized) | Typed Initial Intent, atomic Bootstrap from actual fill and normal Grid candidate pipeline |
 | WP-06D | Position Management, TP & Configuration Reset | Design Finalized; D-06-01 approved | Verified per-Position TP protection, reason-free close/retouch and safe Mode/Step reset |
 | WP-06E | Strategy Tester End-to-End Readiness | Design Finalized | Focused Hedging Tester matrix and reproducibility evidence |
 

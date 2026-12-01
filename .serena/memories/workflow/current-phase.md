@@ -15,14 +15,14 @@ Updated: 2026-12-01
 ## WP-06C — DESIGN / PLANNING IN PROGRESS; IMPLEMENTATION NOT AUTHORIZED
 - Product Owner authorized WP-06C Design/Planning on 2026-12-01 only.
 - D-06-08 PO-approved: Initial Intent durably captures immutable request-time Symbol, Instance ID, Magic, Mode, Upper/Lower Bounds, Grid Step and Fixed Lot before Trade Request. Preserve snapshot across EA reinitialization/restart while unresolved. Durable no-fill discards that attempt; later retry captures then-current validated Inputs. Fill bootstraps only from captured config; different current Inputs become pending after Bootstrap.
+- D-06-09 PO-approved (2026-12-01): if actual Initial completed-fill Deal VWAP is outside immutable request-time Bounds due to slippage, enter Recovery Error (Fail Closed); preserve Deal/Position evidence; do not shift/widen Bounds, fabricate geometry, promote an out-of-Bounds Anchor, or automatically close the Position; keep Entry Gate closed pending explicit recovery. OQ-06C-01 resolved; Test C-49 now asserts this behavior.
 - CTO split planning into Trello #26 WP-06C.1 Initial Entry & Atomic Bootstrap and #27 WP-06C.2 Normal Entry Runtime & Position Mapping, under parent #21. Design may proceed in parallel; implementation order C.1 then C.2, one card at a time.
 - Reuse WP-05C stable snapshot/reconciliation; it does not create Position Mapping. WP-06C must implement missing mapping orchestration using existing Reducer ApplyPositionMapping.
 - WP-06C must add POSITION_PRICE_OPEN to Stable Position Snapshot and compare against WP-06B Deal VWAP within one tick.
 - Fresh persistence needs an empty pre-configuration Snapshot manifest before first Initial Intent. Startup Recovery needs Config Epoch 0 classification for empty/pending/no-fill/fill states.
-- CTO proposed Production Snapshot Storage envelope schema v2 (v1 backward reader; types 8/9 only under v2), typed Initial Intent v4 and Reducer STATE payload v5; separate legacy GridEntryMappingStorage adapter is schema v3 and may need v4 if retained in test surface. No source/schema has been changed.
+- Proposed Production Snapshot Storage envelope schema v2 (v1 backward reader; record types 8/9 only under v2), typed Initial Intent v4 and Reducer STATE payload v5; separate legacy GridEntryMappingStorage adapter is schema v3 and may need v4 if retained in test surface. No source/schema has been changed.
 - A restored Initial Intent without a durable Execution Result has an ambiguous send outcome; Recovery Error and never automatically resubmit. Continue only with a durable accepted result and positive exact Order Ticket.
 - Design docs: Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/SPEC.md, TEST_PLAN.md, DESIGN_REVIEW.md; WP-06 README/ARCHITECTURE/decisions, Grid ROADMAP/README/architecture/Testing, PROJECT_STATUS and Serena current-phase memory updated.
-- Open PO decision: actual Initial fill may slip outside captured Bounds although request quote was inside. CTO recommends Recovery Error, preserve evidence, do not shift Bounds or auto-close. Await PO acceptance/revision.
 - No MQL5 source/test edits, no Compile/Runtime claims, no Trade Requests, no Strategy Tester trading, no Demo/Live, no Commit/Push.
 
 ## WP-06D / WP-06E

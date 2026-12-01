@@ -139,3 +139,7 @@ Implementation order is C.1 then C.2. Design/planning and test-plan preparation 
 - No duplicate request while unresolved; no premature ACTIVE.
 - Event evidence and stable Position reconciliation precede next candidate evaluation.
 - Unit/fake-port tests + no-trade regression pass; CTO review APPROVED.
+
+## Initial Fill Slippage Outside Captured Bounds (D-06-09)
+
+If the Initial Entry quote passed the captured Bounds check but the actual completed-fill Deal VWAP is outside the immutable Lower/Upper Bounds in that Initial Intent, the system must enter Recovery Error (Fail Closed). Preserve the Deal and Position evidence. Do not shift/widen Bounds, fabricate Grid geometry, promote an out-of-Bounds Anchor, or automatically close the Position. Keep the Entry Gate closed until explicit recovery. This behavior is PO-approved under D-06-09 (2026-12-01); see Test C-49.
