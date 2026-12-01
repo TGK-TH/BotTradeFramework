@@ -1,7 +1,7 @@
 # WP-06 — Production EA Integration Architecture
 
-สถานะ: WP-06A DONE (2026-11-30; PO-reported tests PASS; CTO Review APPROVED); WP-06B CR-01..CR-03 remediation implemented, 11 affected programs compile PASS (0 errors/0 warnings); PO runtime verification/repeat CTO review pending; WP-06C–E unauthorized.
-อัปเดต: 2026-11-30
+สถานะ: WP-06A/B DONE; WP-06B CTO Formal Code Review APPROVED (CR-01..CR-06; PO-reported Grid tests PASS; 11 affected programs compile 0 errors/0 warnings). WP-06C Design/Planning authorized 2026-12-01; implementation NOT authorized. WP-06D/E unauthorized.
+อัปเดต: 2026-12-01
 
 ## 1. Runtime Composition
 ```text
@@ -92,4 +92,4 @@ Instance ID, Symbol, Magic, lifecycle/gate state, Config Epoch, Request ID/type,
 - D-06-04 canonical config authority + Fixed Lot persistence/migration: Product Owner approved; WP-06A owns the schema amendment, dedicated migration record, Reducer projection and Snapshot compatibility. Migration preserves Config Epoch; WP-06C consumes the resulting canonical Fixed Lot API and may extend storage only for D-06-03.
 - D-06-05 exact Hedging Tester execution contract: WP-06E verifies the declared configuration; multiple Position IDs per Request stops acceptance.
 - D-06-06 genuine EA/Terminal restart proof: separate research/validation card, not WP-06E claim or implementation prerequisite.
-- WP-06A is Done (Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30). WP-06B implementation is authorized; CR-01..CR-03 remediation is implemented and the 11-program MetaEditor compile gate passed. Product Owner runtime verification and repeat CTO review are pending. WP-06C–E remain unauthorized and each WP requires separate PO implementation authorization.
+- WP-06A/B are Done. WP-06B CR-01..CR-06 accepted; PO reports all current Grid tests PASS; 11 affected programs compile 0 errors/0 warnings; CTO Formal Code Review APPROVED (2026-12-01). WP-06C Design/Planning authorized 2026-12-01, but implementation still requires separate explicit PO authorization and a fresh no-trade Grid Regression PASS. WP-06D/E remain unauthorized and require separate approval.

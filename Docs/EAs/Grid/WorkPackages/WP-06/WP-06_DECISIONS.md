@@ -1,7 +1,7 @@
 # WP-06 — Design Decisions / Open Questions
 
-อัปเดต: 2026-11-30
-สถานะ: WP-06A DONE (2026-11-30; PO-reported Compile/Runtime PASS; CTO Formal Review APPROVED). WP-06B design sign-off/implementation authorization APPROVED; CR-01..CR-03 remediation implemented and 11 affected programs compile PASS (0 errors/0 warnings); PO runtime verification/repeat CTO review pending. WP-06C–E ยังไม่อนุญาต.
+อัปเดต: 2026-12-01
+สถานะ: WP-06A DONE; WP-06B DONE with CTO Formal Code Review APPROVED (CR-01..CR-06; 11 affected programs compile 0 errors/0 warnings; PO reports all current Grid tests PASS). WP-06C Design/Planning authorized; D-06-08 approved. WP-06C implementation NOT authorized. WP-06D/E not authorized.
 
 ## Confirmed Product Constraints
 - Goal: operational functional Grid V1 in MT5 Strategy Tester before Demo.
@@ -72,16 +72,32 @@
 - Incomplete History, active/nonterminal Order, missing/invalid Order Ticket, multiple Position Identifiers, overfill or contradictory evidence must not resolve or map; enter Recovery Error and keep Entry Gate closed.
 - This decision defines Product behavior only. WP-06B implementation requires separate explicit PO authorization.
 
+
+
+## D-06-08 — Immutable Initial Request-Time Configuration Snapshot (Product Owner approved 2026-12-01)
+- Before sending an Initial Entry Trade Request, persist a typed Initial Intent containing the complete validated request-time configuration: Symbol, Instance ID, Magic, Mode, Upper/Lower Bounds, Grid Step and Fixed Lot.
+- This snapshot is immutable for the lifetime of that unresolved Request, including across EA reinitialization/terminal restart. Current chart Inputs cannot mutate or replace it.
+- If the attempt is durably resolved as no-fill, discard its snapshot and allow a subsequent Initial Intent to capture the then-current validated Inputs.
+- If the Request fills, the atomic Initial Bootstrap must use only the captured snapshot. Different current Inputs are processed as pending changes after Bootstrap under WP-06A rules.
+- The Intent snapshot is temporary in-flight evidence, not a second canonical configuration store. Successful Bootstrap promotes the captured values into the existing canonical Reducer/Journal/Snapshot authority.
+- WP-06C must preserve D-06-04 ownership: do not reimplement legacy Fixed Lot migration or create a parallel Fixed Lot persistence path.
+
+## Open Product Decision — OQ-06C-01: Initial Fill Slippage Outside Bounds
+- Scenario: the executable quote is inside the captured inclusive Bounds when Initial Entry is sent, but actual Deal VWAP slips outside Lower/Upper Bound.
+- Technical constraint: current Grid geometry calculation requires Anchor within Bounds; silently shifting Bounds is prohibited by the hard-Bounds contract.
+- CTO recommendation: Recovery Error; preserve Deal/Position evidence; do not fabricate geometry, shift Bounds or automatically close the Position. Require explicit recovery.
+- Status: awaiting Product Owner decision. WP-06C.1 acceptance/test for this edge case remains open until approved.
+
 ## WP-06 Contract Summary
 - WP-06A: canonical-first startup, D-06-04 Fixed Lot schema amendment + safe legacy migration (dedicated journal record, Reducer projection and versioned Snapshot compatibility), Lifecycle mirror validation, stable Position reconciliation and gate release.
-- WP-06C consumes the Fixed Lot canonical projection/API established by WP-06A; WP-06C may add only D-06-03 Initial Intent/Bootstrap journal semantics and must not reimplement D-06-04.
-- WP-06B: bounded fixed-capacity OnTradeTransaction intake, serialized exact Order→Deal correlation, versioned/idempotent Deal evidence, terminal fill-set finalization, D-06-07 durable normal no-fill/partial-fill handling, bounded exact-order History fallback; CR-01..CR-03 remediation implemented, 11-program MetaEditor compile PASS; Product Owner runtime verification and repeat CTO review pending.
+- WP-06C uses WP-06A Fixed Lot validation/normalization contracts. A fresh instance has no canonical Fixed Lot projection yet, so D-06-08 requires the validated Fixed Lot to be captured in the pre-config Initial Intent and promoted only by atomic Bootstrap. WP-06C must not reimplement D-06-04 legacy migration or create a parallel canonical store.
+- WP-06B: bounded fixed-capacity OnTradeTransaction intake, serialized exact Order→Deal correlation, versioned/idempotent Deal evidence, terminal fill-set finalization, D-06-07 durable normal no-fill/partial-fill handling, bounded exact-order History fallback; CR-01..CR-06 accepted, Product Owner reports all current Grid tests PASS, 11 affected programs compile 0 errors/0 warnings, CTO Formal Code Review APPROVED (2026-12-01).
 - WP-06C: typed Initial Intent, atomic Initial Bootstrap, actual fill-derived Anchor, normal Grid candidate execution.
 - WP-06D: per-Position TP protection/retry, reason-free Full Close + retouch behavior, exact-owned close/reconcile/reset sequencing.
 - WP-06E: focused integrated Tester scenarios, exact configuration verification and reproducibility package.
 
 ## Execution / Approval Boundary
-- WP-06A is Done after Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30. WP-06B CTO Design/Contract Sign-off is APPROVED on 2026-11-30 after D-06-07 PO approval; Product Owner implementation authorization was received on 2026-11-30 and remains limited to WP-06B. WP-06C–E remain unauthorized.
-- Each WP needs its own implementation authorization and fresh no-trade Grid Regression PASS.
+- WP-06A is Done after Freebuff implementation, PO-reported Compile/Runtime PASS and CTO Formal Review APPROVED on 2026-11-30. WP-06B CTO Design/Contract Sign-off is APPROVED on 2026-11-30 after D-06-07 PO approval; Product Owner implementation authorization was received on 2026-11-30 and remains limited to WP-06B. WP-06C Design/Planning is authorized; WP-06C implementation is not authorized. WP-06D/E remain unauthorized.
+- WP-06C Design/Planning was explicitly authorized by PO on 2026-12-01; this does not authorize implementation. WP-06C implementation still requires a separate explicit PO authorization and fresh no-trade Grid Regression PASS. WP-06D/E require their own separate authorization.
 - Implementation/User Verification/CTO Review remain sequential one WP at a time.
 - No Demo/Live requests; no commit/push without explicit approval.
