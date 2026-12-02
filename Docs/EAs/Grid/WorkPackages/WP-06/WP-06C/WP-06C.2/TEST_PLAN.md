@@ -47,7 +47,7 @@ C-51..C-57 do not authorize Manual Mapping UI or adoption of Foreign/unowned Pos
 | C-78 | BUY and SELL cross multiple eligible levels in one new tick | At most one candidate; BUY lowest/cheapest, SELL highest/most expensive |
 | C-79 | Foreign Symbol/Magic or another Instance Position is present beside exact owned Position | Foreign/other-instance Position never mapped, modified or adopted |
 | C-80 | Unit Test invokes normal candidate/mapping path | Static/fake-port checks prove no CTrade, OrderSend, .Buy() or .Sell() call |
-| C-81 | Normal fill VWAP is outside Bounds although request-time executable quote was inside | Pending OQ-C2-01; finalize expectation only after PO decision |
+| C-81 | Normal fill VWAP is outside Bounds although request-time executable quote was inside | Allow exact Mapping; preserve Anchor/geometry and Bounds; do not auto-close; block subsequent new Requests while executable quote is outside Bounds; continue reconciliation |
 
 ## 4. Suggested test suite allocation
 

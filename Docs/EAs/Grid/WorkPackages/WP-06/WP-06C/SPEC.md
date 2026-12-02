@@ -135,7 +135,7 @@ Automatic Position Mapping remains the default path. WP-06C must also preserve a
 - Production EA OnTick/OnTimer integration and bounded serialized worker ordering
 - Existing Position management continues outside Bounds; no new entry outside Bounds
 
-Implementation order is C.1 then C.2. Design/planning and test-plan preparation may proceed in parallel; implementation, user verification and formal CTO review remain sequential one card at a time. C.2 detailed draft/review: [SPEC](WP-06C.2/SPEC.md) · [TEST_PLAN](WP-06C.2/TEST_PLAN.md) · [CTO DESIGN REVIEW](WP-06C.2/DESIGN_REVIEW.md). C.2 review is conditional pending OQ-C2-01; implementation is not authorized.
+Implementation order is C.1 then C.2. Design/planning and test-plan preparation may proceed in parallel; implementation, user verification and formal CTO review remain sequential one card at a time. C.2 detailed draft/review: [SPEC](WP-06C.2/SPEC.md) · [TEST_PLAN](WP-06C.2/TEST_PLAN.md) · [CTO DESIGN REVIEW](WP-06C.2/DESIGN_REVIEW.md). C.2 Design Review completed 2026-12-02; OQ-C2-01 approved and incorporated. Implementation is not authorized.
 
 ## Acceptance Criteria
 - Fresh Grid waits outside Bounds and sends no request.

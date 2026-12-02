@@ -1,7 +1,7 @@
 # WP-06C — CTO Design Review
 
 วันที่: 2026-12-01
-สถานะ: Parent Design/Planning complete for C.1 and shared contract; D-06-03 and D-06-08..D-06-10 PO-approved. WP-06C.1 DONE/CTO APPROVED. WP-06C.2 detailed Design Review started 2026-12-02 and is CONDITIONAL pending OQ-C2-01; implementation not authorized
+สถานะ: Parent Design/Planning complete for C.1 and shared contract; D-06-03 and D-06-08..D-06-10 PO-approved. WP-06C.1 DONE/CTO APPROVED. WP-06C.2 detailed Design Review completed 2026-12-02; OQ-C2-01 approved by Product Owner and incorporated; implementation not authorized
 
 ## 1. Review Scope and Evidence
 

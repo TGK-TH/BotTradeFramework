@@ -1,6 +1,6 @@
 # WP-06C.2 — Normal Entry Runtime & Position Mapping
 
-**Status:** CTO Design Review in progress. **Implementation is NOT authorized.**  
+**Status:** Design Review complete; OQ-C2-01 approved 2026-12-02. **Implementation is NOT authorized.**
 **Date:** 2026-12-02  
 **Parent:** WP-06C / Trello #21  
 **Card:** [WP-06C.2 — Normal Entry Runtime & Position Mapping](https://trello.com/c/P71HAXeY/27-wp-06c2-normal-entry-runtime-position-mapping)
@@ -240,7 +240,7 @@ For a normal Grid Entry, executable-side quote may be inside canonical Bounds wh
 
 Reason: unlike Initial Entry, a normal fill does not define or move Anchor/geometry. D-06-09's Initial Bootstrap Recovery Error rule should not be silently generalized without PO approval.
 
-**Status: awaiting explicit Product Owner confirmation.** Until resolved, C.2 Design Review is conditional and implementation remains unauthorized.
+**Status: APPROVED by Product Owner on 2026-12-02.** If request-time executable quote passed canonical Bounds and exact Deal/Position evidence is valid, accept Mapping even when fill VWAP / `POSITION_PRICE_OPEN` is outside Bounds. Do not shift Anchor/geometry, widen Bounds or auto-close. Suppress new Requests while executable-side quote is outside Bounds; continue evidence processing and safe reconciliation. D-06-09 remains specific to Initial Entry. This decision resolves OQ-C2-01; it does not authorize implementation.
 
 ## 13. Acceptance criteria
 
