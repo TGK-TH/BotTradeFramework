@@ -22,7 +22,7 @@ Updated: 2026-12-02
 ## WP-06C.2 — IMPLEMENTATION AUTHORIZED; FRESH BASELINE PENDING
 - Design / Planning Review completed 2026-12-02; OQ-C2-01 approved and incorporated.
 - Product Owner explicitly authorized WP-06C.2 Implementation on 2026-12-02 and selected Freebuff.
-- Before Freebuff starts source/test changes, Product Owner must run and report a fresh full no-trade Grid Regression baseline PASS. No implementation has started yet.
+- Product Owner reported the fresh full no-trade Grid Regression baseline PASS on 2026-12-02; the implementation start gate is satisfied and Freebuff is cleared to begin within the approved scope.
 - Trello Card #27 remains In Progress: https://trello.com/c/P71HAXeY/27-wp-06c2-normal-entry-runtime-position-mapping
 - Authoritative SPEC, TEST_PLAN and DESIGN_REVIEW are under Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/.
 - Current live repository check on 2026-12-02: branch feature/grid-trading, ahead 2, clean Working Tree; no staged/unstaged/untracked changes. git diff --check and git diff --cached --check passed. No source/test changes made.
