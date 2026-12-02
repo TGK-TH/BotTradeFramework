@@ -1,9 +1,9 @@
 # WP-06 — Grid V1 Production EA / Strategy Tester Integration
 
-อัปเดต: 2026-12-01
-สถานะ: WP-06A DONE (2026-11-30; Product Owner-reported Compile/Runtime PASS; CTO Formal Code Review APPROVED). WP-06B implementation, Product Owner-reported full Grid test PASS on final CR-06 source, and CTO Formal Code Review APPROVED (2026-12-01); CR-01..CR-06 accepted; 11 affected programs compile with 0 errors/0 warnings. WP-06B DONE within approved scope. WP-06C Design/Planning completed; D-06-08, D-06-09 and D-06-10 approved. Product Owner authorized WP-06C.1 implementation on 2026-12-01; WP-06C.2 remains unauthorized. WP-06D/E require separate Product Owner authorization.
+อัปเดต: 2026-12-02
+สถานะ: WP-06A DONE (2026-11-30; Product Owner-reported Compile/Runtime PASS; CTO Formal Code Review APPROVED). WP-06B DONE (2026-12-01; Product Owner-reported full Grid test PASS; CTO Formal Code Review APPROVED). WP-06C Design/Planning completed; D-06-08, D-06-09 and D-06-10 approved. WP-06C.1 Initial Entry & Atomic Bootstrap DONE (2026-12-02; Product Owner-reported post-remediation full no-trade Grid Regression PASS; 28 affected programs compile 0 errors/0 warnings; CTO Formal Code Review APPROVED). WP-06C.2 normal Grid candidate entry remains unauthorized. WP-06D/E require separate Product Owner authorization.
 
-WP-06B documents: [IMPLEMENTATION_REPORT.md](WP-06B/IMPLEMENTATION_REPORT.md) · [CODE_REVIEW.md](WP-06B/CODE_REVIEW.md). Result: Product Owner-reported final Grid Regression PASS; CTO Formal Code Review APPROVED (2026-12-01). WP-06B complete; WP-06C.1 implementation is authorized (2026-12-01); WP-06C.2 remains unauthorized.
+WP-06B documents: [IMPLEMENTATION_REPORT.md](WP-06B/IMPLEMENTATION_REPORT.md) · [CODE_REVIEW.md](WP-06B/CODE_REVIEW.md). Result: Product Owner-reported final Grid Regression PASS; CTO Formal Code Review APPROVED (2026-12-01). WP-06B complete. WP-06C.1 documents: [SPEC.md](WP-06C/WP-06C.1/SPEC.md) · [TEST_PLAN.md](WP-06C/WP-06C.1/TEST_PLAN.md) · [IMPLEMENTATION_REPORT.md](WP-06C/WP-06C.1/IMPLEMENTATION_REPORT.md) · [CODE_REVIEW.md](WP-06C/WP-06C.1/CODE_REVIEW.md). Result: Product Owner-reported post-remediation full no-trade Grid Regression PASS; 28 affected programs compile 0 errors/0 warnings; CTO Formal Code Review APPROVED (2026-12-02). WP-06C.1 complete; WP-06C.2 remains unauthorized.
 
 ## เป้าหมาย
 เชื่อม Grid components ที่ผ่าน Unit/Component Tests ให้เป็น Production Grid V1 EA และพิสูจน์ functional lifecycle ใน MT5 Strategy Tester ภายใต้ Hedging configuration ที่ระบุชัดเจน

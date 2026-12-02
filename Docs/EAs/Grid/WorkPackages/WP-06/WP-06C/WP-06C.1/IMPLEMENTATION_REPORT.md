@@ -1,6 +1,6 @@
 # WP-06C.1 — Implementation Report
 
-สถานะ: REMEDIATED (CR-01..CR-03) — PRODUCT OWNER RE-TEST PASS (2026-12-02); AWAITING CTO RE-REVIEW
+สถานะ: DONE — CTO FORMAL CODE REVIEW APPROVED (2026-12-02); CR-01..CR-03 CLOSED
 
 (CTO Formal Code Review 2026-12-02 = CHANGES_REQUESTED → CR-01..CR-03 แก้ครบ; Product Owner รันเทสต์ใหม่ 2026-12-02 ผ่านทุกไฟล์)
 
@@ -289,13 +289,12 @@ Compile PASS เป็นเพียงหลักฐานว่า compiler 
 - ไม่มีส่วนที่ขยาย scope เกิน WP-06C.1
 - ปรับ expectation ของ test เดิม 1 จุด (`v4` → `v5`) ตาม SPEC ข้อ 11 ซึ่งเป็น contract ที่ได้รับอนุมัติแล้ว
 - CR-03 ทำให้ count rule เป็น canonical ตัวเดียว: Reducer จึงเข้มขึ้นเล็กน้อย (Bounds ต้อง > 0 และต้องมีอย่างน้อย 2 levels) ตาม geometry ของ Engine — เป็น fail closed ไม่ใช่การเปลี่ยน contract
-- ไม่ได้แก้ `PROJECT_STATUS.md` / roadmap / phase docs เพราะ CTO ยังไม่ APPROVED (รอบล่าสุด = CHANGES_REQUESTED; จะอัปเดตตอนปิด WP)
+- หลัง CTO APPROVED 2026-12-02 ได้อัปเดต `CODE_REVIEW.md`, `PROJECT_STATUS.md`, WP-06 README, Grid README และ Roadmap ให้ตรงกับสถานะ DONE; การเปลี่ยนแปลงเอกสารเหล่านี้ยังไม่ Commit
 
 ## Remaining Issues
-1. รอ **CTO re-review CR-01..CR-03** — Product Owner re-test หลัง remediation ผ่านครบทุกไฟล์แล้ว (2026-12-02); ยังไม่มี `CODE_REVIEW.md` ในโฟลเดอร์ WP-06C.1 (จะอัปเดต `PROJECT_STATUS.md`/docs หลัง APPROVED ตาม Documentation Consistency Gate)
-2. ต้องให้ CTO ยืนยันการตีความ Initial Bootstrap mirror tolerance (ข้อ 3 ใน Limitations)
-3. WP-05C reconciliation ของ Anchor position หลัง Bootstrap ยัง pending (งานถัดไป ไม่ใช่ scope C.1)
-4. WP-06C.2 (normal candidate entry) ยังไม่เริ่ม — ตาม Implementation Boundary
+1. WP-05C fresh Position reconciliation ของ Anchor หลัง Bootstrap ยัง pending; ต้องผ่านก่อน Entry Gate จะเปิดให้ Normal Grid Entry (WP-06C.2)
+2. WP-06C.2 (normal candidate entry) ยังไม่เริ่มและยังต้องได้รับ Product Owner authorization แยกต่างหาก
+3. True terminal crash/power-loss proof และ Demo/Live/Strategy Tester trading validation ยังอยู่นอก Scope WP-06C.1
 
 ## Safety Confirmation
 - [x] No Trade Requests in Unit Tests (Fake port เท่านั้น ไม่มี `CTrade`/`OrderSend` ใน test EA ใหม่)
