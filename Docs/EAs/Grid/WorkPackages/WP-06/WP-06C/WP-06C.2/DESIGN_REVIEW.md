@@ -2,8 +2,9 @@
 
 **Review started:** 2026-12-02  
 **Status:** DESIGN REVIEW COMPLETE — OQ-C2-01 approved by Product Owner on 2026-12-02; findings incorporated.
-**Implementation authorization:** NOT GRANTED.  
-**Implementer:** Not selected for this card.
+**Implementation authorization:** Product Owner APPROVED on 2026-12-02.
+**Implementer:** Freebuff.
+**Start gate:** Fresh user-reported no-trade Grid Regression baseline must PASS before source/test implementation begins.
 
 ## 1. Review scope and evidence
 

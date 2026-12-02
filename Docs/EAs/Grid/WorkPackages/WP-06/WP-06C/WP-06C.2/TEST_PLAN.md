@@ -1,6 +1,6 @@
 # WP-06C.2 — Test Plan
 
-**Status:** Draft for CTO Design Review. **Implementation is NOT authorized.**  
+**Status:** Final after CTO Design Review; OQ-C2-01 approved. Product Owner authorized implementation on 2026-12-02; Implementer: Freebuff. Start implementation only after recording a fresh user-reported no-trade Grid Regression baseline.
 **Date:** 2026-12-02
 
 ## 1. Preconditions

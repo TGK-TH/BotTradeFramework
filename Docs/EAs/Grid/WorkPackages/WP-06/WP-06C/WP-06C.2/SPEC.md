@@ -1,6 +1,6 @@
 # WP-06C.2 — Normal Entry Runtime & Position Mapping
 
-**Status:** Design Review complete; OQ-C2-01 approved 2026-12-02. **Implementation is NOT authorized.**
+**Status:** Design Review complete; OQ-C2-01 approved 2026-12-02. **Product Owner authorized implementation on 2026-12-02; Implementer: Freebuff.** Implementation start is gated on a fresh user-reported no-trade Grid Regression baseline.
 **Date:** 2026-12-02  
 **Parent:** WP-06C / Trello #21  
 **Card:** [WP-06C.2 — Normal Entry Runtime & Position Mapping](https://trello.com/c/P71HAXeY/27-wp-06c2-normal-entry-runtime-position-mapping)
