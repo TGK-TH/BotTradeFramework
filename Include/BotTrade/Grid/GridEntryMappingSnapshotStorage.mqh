@@ -3,9 +3,33 @@
 
 #include <BotTrade/Grid/GridEntryMappingReducer.mqh>
 
-#define TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION 1
+// WP-06C.1 advances the Production Snapshot Storage envelope from schema 1 to
+// 2 so it may carry the Initial Intent/Bootstrap records 8 and 9. Schema 1
+// files (manifest, Snapshot envelope and Journal header) remain readable and
+// stay limited to record types 1-7.
+#define TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION 2
+#define TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION 1
 #define TGK_GRID_MAPPING_MAX_SNAPSHOT_BYTES 16777216
 #define TGK_GRID_MAPPING_MAX_JOURNAL_BYTES 16777216
+
+// Envelope-schema record-type gate. A schema 1 Journal can never carry the
+// WP-06C.1 pre-configuration records 8/9; schema 2 may.
+bool TGKGridMappingRecordTypeAllowedInSnapshotSchema(
+  long schema_version,
+  int record_type)
+{
+  if(record_type < (int)TGK_GRID_MAPPING_RECORD_ENTRY_INTENT)
+    return false;
+
+  if(schema_version == TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION)
+    return record_type <=
+           (int)TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED;
+
+  if(schema_version == TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION)
+    return record_type <= (int)TGK_GRID_MAPPING_RECORD_INITIAL_BOOTSTRAP;
+
+  return false;
+}
 
 enum ENUM_TGK_GRID_SNAPSHOT_FAILURE_POINT
 {
@@ -54,6 +78,10 @@ private:
   long m_checkpoint_sequence;
   long m_next_sequence;
   string m_snapshot_payload;
+  // Test seam only: 0 means the current production envelope schema. It lets a
+  // regression test write a real schema 1 file set and prove backward replay
+  // and the per-schema record-type limit. Production never sets it.
+  long m_write_schema_override;
 
   string SafeFilePart(string value)
   {
@@ -372,7 +400,7 @@ private:
 
     string metadata = StringFormat(
       "TGKS|%d|%s|%I64d|%I64d|",
-      TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION,
+      WriteEnvelopeSchema(),
       m_identity_hex,
       generation,
       checkpoint_sequence);
@@ -386,7 +414,7 @@ private:
 
     string body = StringFormat(
       "TGKS|%d|%s|%I64d|%I64d|%s",
-      TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION,
+      WriteEnvelopeSchema(),
       m_identity_hex,
       generation,
       checkpoint_sequence,
@@ -420,8 +448,13 @@ private:
     string line = StringSubstr(content, 0, StringLen(content) - 1);
     string fields[];
     if(StringSplit(line, '|', fields) != 7 ||
-       fields[0] != "TGKS" ||
-       StringToInteger(fields[1]) != TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION ||
+       fields[0] != "TGKS")
+      return false;
+
+    long schema_version = StringToInteger(fields[1]);
+    if((schema_version != TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION &&
+        schema_version != TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION) ||
+       StringFormat("%d", (int)schema_version) != fields[1] ||
        fields[2] != m_identity_hex ||
        StringToInteger(fields[3]) != expected_generation ||
        StringToInteger(fields[4]) != expected_checkpoint)
@@ -441,7 +474,7 @@ private:
   {
     string body = StringFormat(
       "TGKJH|%d|%s|%I64d|%I64d",
-      TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION,
+      WriteEnvelopeSchema(),
       m_identity_hex,
       generation,
       base_sequence);
@@ -450,9 +483,13 @@ private:
            "\n";
   }
 
+  // `envelope_schema` is the Journal header schema (schema 1 or 2). It caps
+  // the record types this file may carry, independently of the record payload
+  // schema written on the line.
   bool ParseJournalRecord(
     string line,
     long expected_sequence,
+    long envelope_schema,
     STGKGridMappingJournalRecord &record)
   {
     string fields[];
@@ -460,29 +497,23 @@ private:
        fields[0] != "TGKJ")
       return false;
 
-    // Readers accept the legacy schema 1, Fixed Lot schema 2 and the current
-    // Deal/finalization schema 3 envelope.
+    // Readers accept the legacy schema 1, Fixed Lot schema 2, Deal schema 3
+    // and the current Initial schema 4 record envelope.
     long schema_version = StringToInteger(fields[1]);
-    if((schema_version != TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION &&
-        schema_version != TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION &&
-        schema_version != TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION) ||
+    int max_record_type = TGKGridMappingMaxRecordTypeForSchema(schema_version);
+    if(max_record_type == 0 ||
        StringFormat("%d", (int)schema_version) != fields[1])
       return false;
-
-    // Each schema keeps its own allowed record-type range.
-    int max_record_type = (int)TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
-    if(schema_version == TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION)
-      max_record_type = (int)TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION;
-    else if(schema_version == TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION)
-      max_record_type =
-        (int)TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED;
 
     long sequence = StringToInteger(fields[2]);
     int type = (int)StringToInteger(fields[3]);
     if(sequence != expected_sequence ||
        sequence <= 0 ||
        type < TGK_GRID_MAPPING_RECORD_ENTRY_INTENT ||
-       type > max_record_type)
+       type > max_record_type ||
+       !IsRecordTypeAllowedInEnvelopeSchema(
+         envelope_schema,
+         (ENUM_TGK_GRID_MAPPING_RECORD_TYPE)type))
       return false;
 
     string body = StringSubstr(
@@ -558,8 +589,13 @@ private:
 
     string header_fields[];
     if(StringSplit(lines[0], '|', header_fields) != 6 ||
-       header_fields[0] != "TGKJH" ||
-       StringToInteger(header_fields[1]) != TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION ||
+       header_fields[0] != "TGKJH")
+      return false;
+
+    long envelope_schema = StringToInteger(header_fields[1]);
+    if((envelope_schema != TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION &&
+        envelope_schema != TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION) ||
+       StringFormat("%d", (int)envelope_schema) != header_fields[1] ||
        header_fields[2] != m_identity_hex ||
        StringToInteger(header_fields[3]) != generation ||
        StringToInteger(header_fields[4]) != base_sequence)
@@ -579,7 +615,11 @@ private:
         continue;
 
       STGKGridMappingJournalRecord record;
-      if(!ParseJournalRecord(lines[i], expected_sequence, record))
+      if(!ParseJournalRecord(
+        lines[i],
+        expected_sequence,
+        envelope_schema,
+        record))
         return false;
 
       int index = ArraySize(records);
@@ -712,7 +752,7 @@ private:
   {
     string body = StringFormat(
       "TGKM|%d|%s|%I64d|%I64d|%I64d|%I64d",
-      TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION,
+      WriteEnvelopeSchema(),
       m_identity_hex,
       commit_epoch,
       snapshot_generation,
@@ -742,8 +782,13 @@ private:
     string line = StringSubstr(content, 0, StringLen(content) - 1);
     string fields[];
     if(StringSplit(line, '|', fields) != 8 ||
-       fields[0] != "TGKM" ||
-       StringToInteger(fields[1]) != TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION ||
+       fields[0] != "TGKM")
+      return false;
+
+    long manifest_schema = StringToInteger(fields[1]);
+    if((manifest_schema != TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION &&
+        manifest_schema != TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION) ||
+       StringFormat("%d", (int)manifest_schema) != fields[1] ||
        fields[2] != m_identity_hex)
       return false;
 
@@ -1123,7 +1168,16 @@ private:
   bool IsValidRecordType(ENUM_TGK_GRID_MAPPING_RECORD_TYPE record_type)
   {
     return record_type >= TGK_GRID_MAPPING_RECORD_ENTRY_INTENT &&
-           record_type <= TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED;
+           record_type <= TGK_GRID_MAPPING_RECORD_INITIAL_BOOTSTRAP;
+  }
+
+  bool IsRecordTypeAllowedInEnvelopeSchema(
+    long schema_version,
+    ENUM_TGK_GRID_MAPPING_RECORD_TYPE record_type)
+  {
+    return TGKGridMappingRecordTypeAllowedInSnapshotSchema(
+      schema_version,
+      (int)record_type);
   }
 
 public:
@@ -1148,6 +1202,14 @@ public:
     m_checkpoint_sequence = 0;
     m_next_sequence = 1;
     m_snapshot_payload = "";
+    m_write_schema_override = 0;
+  }
+
+  long WriteEnvelopeSchema()
+  {
+    return m_write_schema_override > 0
+           ? m_write_schema_override
+           : TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION;
   }
 
   bool Initialize(string symbol, string instance_id)
@@ -1163,6 +1225,7 @@ public:
     m_checkpoint_sequence = 0;
     m_next_sequence = 1;
     m_snapshot_payload = "";
+    m_write_schema_override = 0;
 
     if(symbol == "" || instance_id == "")
       return false;
@@ -1245,6 +1308,22 @@ public:
     m_failure_point = failure_point;
   }
 
+  // Test seam for the schema-1 backward-compatibility regression. Production
+  // always writes the current envelope schema.
+  void SetWriteEnvelopeSchemaForTest(long schema_version)
+  {
+    m_write_schema_override =
+      (schema_version == TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION ||
+       schema_version == TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION)
+      ? schema_version
+      : 0;
+  }
+
+  long WriteEnvelopeSchemaForTest()
+  {
+    return WriteEnvelopeSchema();
+  }
+
   bool Bootstrap(string snapshot_payload, long checkpoint_sequence)
   {
     if(!m_initialized ||
@@ -1324,6 +1403,9 @@ public:
        (m_recovery_status == TGK_GRID_MAPPING_STATUS_MAINTENANCE_ERROR &&
         record_type == TGK_GRID_MAPPING_RECORD_ENTRY_INTENT) ||
        !IsValidRecordType(record_type) ||
+       !IsRecordTypeAllowedInEnvelopeSchema(
+         WriteEnvelopeSchema(),
+         record_type) ||
        !ValidateStringFields(payload))
       return false;
 

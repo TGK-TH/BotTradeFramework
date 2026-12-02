@@ -74,6 +74,7 @@ private:
   bool m_migrated_fixed_lot;
   bool m_pending_input_change;
   bool m_fail_migration_append_for_test;
+  bool m_lifecycle_mirror_absent;
 
   void SetResult(
     ENUM_TGK_GRID_BOOTSTRAP_STATUS status,
@@ -240,6 +241,29 @@ private:
     return true;
   }
 
+  // Valid pre-configuration shapes only. Anything else at Config Epoch 0 is a
+  // contradictory store and fails closed.
+  bool ValidatePreConfigurationState()
+  {
+    if(m_reducer.ConfigEpoch() != TGK_GRID_MAPPING_PRE_CONFIG_EPOCH ||
+       m_reducer.HasCanonicalConfig() ||
+       m_reducer.LevelCount() != 0 ||
+       m_reducer.PositionCount() != 0)
+      return false;
+
+    bool has_request = false;
+    STGKGridInitialIntentProjection projection;
+    if(!m_reducer.TryGetInitialIntentProjection(has_request, projection))
+      return false;
+
+    if(!has_request)
+      return m_reducer.RequestCount() == 0 && m_reducer.DealCount() == 0;
+
+    // A restored Initial Request is valid durable evidence. Its capture,
+    // no-fill resolution and Bootstrap are validated by WP-06C.1.
+    return projection.present;
+  }
+
   // D-06-04: Lifecycle persistence owns orchestration/reset metadata only. Its
   // overlapping configuration fields are legacy mirrors of the canonical
   // projection, so any mismatch fails closed instead of picking a winner.
@@ -251,7 +275,15 @@ private:
       return false;
 
     if(!m_lifecycle_mirror.HasSnapshot())
+    {
+      // WP-06C.1: a configuration created by an atomic Initial Bootstrap has no
+      // legacy Lifecycle mirror by definition, because it never came from a
+      // legacy Grid state. The canonical projection is the sole authority for
+      // that origin. The caller may only tolerate an ABSENT mirror, never a
+      // conflicting one.
+      m_lifecycle_mirror_absent = true;
       return false;
+    }
 
     STGKGridInstanceData data;
     if(!m_lifecycle_mirror.Restore(data))
@@ -314,6 +346,7 @@ public:
     m_migrated_fixed_lot = false;
     m_pending_input_change = false;
     m_fail_migration_append_for_test = false;
+    m_lifecycle_mirror_absent = false;
   }
 
   // Test seam for the "append/flush failed or uncertain" branch. Production
@@ -394,6 +427,7 @@ public:
     m_has_canonical_state = false;
     m_migrated_fixed_lot = false;
     m_pending_input_change = false;
+    m_lifecycle_mirror_absent = false;
 
     if(!m_initialized ||
        CheckPointer(m_storage) == POINTER_INVALID ||
@@ -451,10 +485,8 @@ public:
       return m_status;
     }
 
-    m_has_canonical_state = true;
-
-    // An instance that already owns canonical state must prove a Complete and
-    // Stable account Snapshot before any recovery decision is taken.
+    // An instance that already owns a committed manifest must prove a Complete
+    // and Stable account Snapshot before any recovery decision is taken.
     if(!acquired)
     {
       SetResult(
@@ -486,6 +518,21 @@ public:
 
     if(!m_reducer.Replay(records, record_count))
       return m_status;
+
+    // WP-06C.1 pre-configuration branch. A committed manifest whose Config
+    // Epoch is still 0 is a valid empty/pending Initial Entry store, not
+    // corruption, and WP-06A must not treat it as a canonical Grid. Its
+    // Initial Entry lifecycle belongs to CTGKGridInitialEntryRuntime.
+    if(m_reducer.ConfigEpoch() == TGK_GRID_MAPPING_PRE_CONFIG_EPOCH)
+    {
+      if(!ValidatePreConfigurationState())
+        return m_status;
+
+      SetResult(TGK_GRID_BOOTSTRAP_WAIT_INITIAL_ENTRY, TGK_GRID_BOOTSTRAP_STAGE_NONE);
+      return m_status;
+    }
+
+    m_has_canonical_state = true;
 
     STGKGridPersistedConfigProjection config;
     if(!m_reducer.TryGetPersistedConfig(config))
@@ -548,8 +595,15 @@ public:
     SetResult(
       TGK_GRID_BOOTSTRAP_RECOVERY_ERROR,
       TGK_GRID_BOOTSTRAP_STAGE_LIFECYCLE_MIRROR);
+    m_lifecycle_mirror_absent = false;
     if(!ValidateLifecycleMirror(config, canonical_lot))
-      return m_status;
+    {
+      bool initial_bootstrap_origin =
+        config.has_fixed_lot &&
+        config.fixed_lot_migration_key == TGK_GRID_FIXED_LOT_ABSENT_TOKEN;
+      if(!initial_bootstrap_origin || !m_lifecycle_mirror_absent)
+        return m_status;
+    }
 
     DetectPendingInputChange(config, inputs, canonical_lot);
 

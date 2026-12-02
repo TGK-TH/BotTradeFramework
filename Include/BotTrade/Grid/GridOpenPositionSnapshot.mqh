@@ -33,6 +33,11 @@ struct STGKGridOpenPositionRecord
   string symbol;
   long magic_number;
   double volume;
+  // WP-06C.1: average open price of the live Position (`POSITION_PRICE_OPEN`).
+  // It is read inside the same scan pair as the Identity/Volume evidence so an
+  // Initial Bootstrap can compare it with the Deal VWAP inside one tick. A
+  // reader that cannot observe it reports 0.0 and never a guessed price.
+  double price_open;
 };
 
 // Envelope of one accepted or rejected acquisition. The record set itself is
@@ -99,6 +104,7 @@ public:
     record.symbol = "";
     record.magic_number = 0;
     record.volume = 0.0;
+    record.price_open = 0.0;
     return false;
   }
 };
@@ -141,6 +147,7 @@ public:
     record.symbol = "";
     record.magic_number = 0;
     record.volume = 0.0;
+    record.price_open = 0.0;
 
     long identifier = 0;
     if(!PositionGetInteger(POSITION_IDENTIFIER, identifier))
@@ -162,6 +169,15 @@ public:
     if(!PositionGetDouble(POSITION_VOLUME, volume))
       return false;
 
+    // The average open price is required evidence for WP-06C.1. A failed or
+    // non-positive read rejects the whole Position read instead of silently
+    // degrading into a price of 0.0.
+    double price_open = 0.0;
+    if(!PositionGetDouble(POSITION_PRICE_OPEN, price_open) ||
+       !MathIsValidNumber(price_open) ||
+       price_open <= 0.0)
+      return false;
+
     if(identifier <= 0 ||
        ticket_value <= 0 ||
        symbol == "" ||
@@ -175,6 +191,7 @@ public:
     record.symbol = symbol;
     record.magic_number = magic_number;
     record.volume = volume;
+    record.price_open = price_open;
     return true;
   }
 };
@@ -300,7 +317,8 @@ private:
   }
 
   // Order-independent Owned Position Set comparison. Identifier, Ticket,
-  // Symbol, Magic and Volume must all agree.
+  // Symbol, Magic, Volume and the average open price must all agree, so an
+  // unstable or separately timed price read is never accepted as evidence.
   bool SetsMatch(
     STGKGridOpenPositionRecord &left[],
     STGKGridOpenPositionRecord &right[])
@@ -328,6 +346,8 @@ private:
       if(right[match].ticket != left[index].ticket ||
          right[match].symbol != left[index].symbol ||
          right[match].magic_number != left[index].magic_number ||
+         MathAbs(right[match].price_open - left[index].price_open) >
+           TGK_GRID_OPEN_POSITION_VOLUME_EPSILON ||
          MathAbs(right[match].volume - left[index].volume) >
            TGK_GRID_OPEN_POSITION_VOLUME_EPSILON)
         return false;

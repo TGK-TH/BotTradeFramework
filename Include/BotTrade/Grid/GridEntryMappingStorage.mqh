@@ -1,12 +1,29 @@
 #ifndef BOTTRADE_GRID_ENTRY_MAPPING_STORAGE_MQH
 #define BOTTRADE_GRID_ENTRY_MAPPING_STORAGE_MQH
 // D-06-04 advanced the outer Journal record schema from 1 to 2 for the
-// dedicated Fixed Lot migration record. WP-06B advances it to 3 for the
-// dedicated ENTRY_ORDER_FINALIZED record. Record type values 1-6 are unchanged
-// and each schema keeps its own allowed record-type range.
-#define TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION 3
+// dedicated Fixed Lot migration record. WP-06B advanced it to 3 for the
+// dedicated ENTRY_ORDER_FINALIZED record. WP-06C.1 advances it to 4 for the
+// dedicated INITIAL_ENTRY_RESOLVED and INITIAL_BOOTSTRAP records. Record type
+// values 1-7 are unchanged and each schema keeps its own allowed range.
+#define TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION 4
 #define TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION 1
 #define TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION 2
+#define TGK_GRID_ENTRY_MAPPING_DEAL_SCHEMA_VERSION 3
+
+// Highest record type each schema may carry. A legacy envelope can never
+// smuggle a later schema's record.
+int TGKGridMappingMaxRecordTypeForSchema(long schema_version)
+{
+  if(schema_version == TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION)
+    return 5;
+  if(schema_version == TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION)
+    return 6;
+  if(schema_version == TGK_GRID_ENTRY_MAPPING_DEAL_SCHEMA_VERSION)
+    return 7;
+  if(schema_version == TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION)
+    return 9;
+  return 0;
+}
 
 enum ENUM_TGK_GRID_MAPPING_RECORD_TYPE
 {
@@ -17,7 +34,12 @@ enum ENUM_TGK_GRID_MAPPING_RECORD_TYPE
   TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
   TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION = 6,
   // Journal schema v3 only. Never overloads LIFECYCLE_UPDATE.
-  TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED = 7
+  TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED = 7,
+  // Journal schema v4 only. INITIAL_ENTRY_RESOLVED durably clears a resolved
+  // Initial no-fill attempt; INITIAL_BOOTSTRAP commits the whole pre-
+  // configuration to canonical ACTIVE in one record.
+  TGK_GRID_MAPPING_RECORD_INITIAL_ENTRY_RESOLVED = 8,
+  TGK_GRID_MAPPING_RECORD_INITIAL_BOOTSTRAP = 9
 };
 
 struct STGKGridMappingJournalRecord
@@ -158,27 +180,17 @@ private:
     if(count != 6 || fields[0] != "TGKJ")
       return false;
 
-    // Readers accept the legacy schema 1, Fixed Lot schema 2 and the current
-    // Deal/finalization schema 3 envelope.
+    // Readers accept the legacy schema 1, Fixed Lot schema 2, Deal schema 3
+    // and the current Initial Intent/Bootstrap schema 4 envelope.
     long schema_version = StringToInteger(fields[1]);
-    if((schema_version != TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION &&
-        schema_version != TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION &&
-        schema_version != TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION) ||
+    int max_record_type = TGKGridMappingMaxRecordTypeForSchema(schema_version);
+    if(max_record_type == 0 ||
        StringFormat("%d", (int)schema_version) != fields[1])
       return false;
 
     long sequence = StringToInteger(fields[2]);
     if(sequence <= 0 || sequence != expected_sequence)
       return false;
-
-    // Each schema keeps its own allowed record-type range, so a legacy
-    // envelope can never smuggle a later schema's record.
-    int max_record_type = (int)TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE;
-    if(schema_version == TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION)
-      max_record_type = (int)TGK_GRID_MAPPING_RECORD_FIXED_LOT_MIGRATION;
-    else if(schema_version == TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION)
-      max_record_type =
-        (int)TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED;
 
     int type = (int)StringToInteger(fields[3]);
     if(type < TGK_GRID_MAPPING_RECORD_ENTRY_INTENT ||
@@ -517,7 +529,7 @@ public:
   {
     if(!m_initialized ||
        record_type < TGK_GRID_MAPPING_RECORD_ENTRY_INTENT ||
-       record_type > TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED)
+       record_type > TGK_GRID_MAPPING_RECORD_INITIAL_BOOTSTRAP)
       return false;
 
     if(!TrimIncompleteTail())

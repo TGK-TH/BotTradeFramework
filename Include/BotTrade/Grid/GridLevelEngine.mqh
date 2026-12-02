@@ -54,42 +54,29 @@ private:
     return TGKGridNormalizeLevelState(state) == TGK_GRID_LEVEL_READY;
   }
 
+  // The Level prices come from the shared geometry helper so the Engine and
+  // the canonical Initial Bootstrap are guaranteed to build the same Grid.
   bool BuildLevels(int expected_level_count)
   {
-    double lower_distance = m_anchor_price - m_lower_bound;
-    double upper_distance = m_upper_bound - m_anchor_price;
-    double epsilon = m_grid_step_price * 0.000000001;
+    double prices[];
+    if(!TGKGridBuildLevelPrices(
+      m_anchor_price,
+      m_grid_step_price,
+      m_lower_bound,
+      m_upper_bound,
+      expected_level_count,
+      prices))
+      return false;
 
-    int lower_count = (int)MathFloor(
-      (lower_distance + epsilon) / m_grid_step_price);
-    int upper_count = (int)MathFloor(
-      (upper_distance + epsilon) / m_grid_step_price);
-    int total_count = lower_count + upper_count;
-
-    if(total_count != expected_level_count ||
-       ArrayResize(m_level_prices, total_count) != total_count ||
+    int total_count = ArraySize(prices);
+    if(ArrayResize(m_level_prices, total_count) != total_count ||
        ArrayResize(m_level_states, total_count) != total_count)
       return false;
 
-    int output_index = 0;
+    for(int index = 0; index < total_count; index++)
+      m_level_prices[index] = prices[index];
 
-    // Store lower-side levels from lowest price toward Anchor.
-    for(int step_index = lower_count - 1; step_index >= 0; step_index--)
-    {
-      m_level_prices[output_index] =
-        m_anchor_price - m_grid_step_price * (step_index + 1);
-      output_index++;
-    }
-
-    // Store upper-side levels from Anchor toward highest price.
-    for(int step_index = 0; step_index < upper_count; step_index++)
-    {
-      m_level_prices[output_index] =
-        m_anchor_price + m_grid_step_price * (step_index + 1);
-      output_index++;
-    }
-
-    return output_index == total_count;
+    return true;
   }
 
   void InitializeStates(double current_entry_price)
@@ -98,20 +85,10 @@ private:
 
     for(int index = 0; index < total; index++)
     {
-      if(m_mode == TGK_GRID_MODE_BUY)
-      {
-        m_level_states[index] =
-          (m_level_prices[index] >= current_entry_price)
-          ? TGK_GRID_LEVEL_WAIT_ACTIVATION
-          : TGK_GRID_LEVEL_READY;
-      }
-      else
-      {
-        m_level_states[index] =
-          (m_level_prices[index] <= current_entry_price)
-          ? TGK_GRID_LEVEL_WAIT_ACTIVATION
-          : TGK_GRID_LEVEL_READY;
-      }
+      m_level_states[index] = TGKGridInitialLevelState(
+        m_mode,
+        m_level_prices[index],
+        current_entry_price);
     }
 
     // The Anchor represents the already-filled initial position.

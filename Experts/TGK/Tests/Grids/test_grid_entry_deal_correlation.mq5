@@ -1210,9 +1210,10 @@ int OnInit()
 
     string snapshot_payload = "";
     Tests.AssertTrue("export Snapshot", reducer.ExportSnapshot(snapshot_payload));
+    // WP-06C.1 moved the STATE payload to v5 (Initial request config fields).
     Tests.AssertTrue(
-      "STATE payload is versioned v4",
-      StringFind(snapshot_payload, "v4|STATE|") == 0);
+      "STATE payload is versioned v5",
+      StringFind(snapshot_payload, "v5|STATE|") == 0);
 
     CTGKGridEntryMappingReducer restored;
     restored.Initialize(UT_SYMBOL, UT_MAGIC, UT_INSTANCE);
@@ -1678,7 +1679,7 @@ int OnInit()
       "STATE v3 remains readable after STATE v4 introduction",
       v3_reducer.RestoreSnapshot(v3_payload, 0));
 
-    // This focused case verifies that the current schema-3 Journal accepts
+    // This focused case verifies that the current schema-4 Journal accepts
     // and replays the dedicated record type 7. Legacy schema readers remain
     // covered by the existing storage/bootstrap regression suites.
     CTGKGridEntryMappingStorage storage;
@@ -1692,13 +1693,13 @@ int OnInit()
 
     string payload = "v1|ENTRY_ORDER_FINALIZED|x|1|FILLED|2|1|0.1|4000.0|FILLED|1";
     Tests.AssertTrue(
-      "schema 3 accepts finalization record",
+      "current record schema accepts finalization record",
       storage.Append(TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED, payload));
     STGKGridMappingJournalRecord records[];
     int record_count = 0;
     long next_sequence = 0;
     Tests.AssertTrue(
-      "schema 3 replays finalization record",
+      "current record schema replays finalization record",
       storage.Replay(records, record_count, next_sequence));
     Tests.AssertEqualInt("one record", record_count, 1);
     if(record_count == 1)
@@ -1716,10 +1717,12 @@ int OnInit()
     }
     storage.DeleteJournal();
 
+    // WP-06C.1 advances the standalone Journal record schema from 3 to 4 for
+    // the dedicated INITIAL_ENTRY_RESOLVED and INITIAL_BOOTSTRAP records.
     Tests.AssertEqualInt(
-      "Journal schema v3",
+      "Journal record schema v4",
       TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION,
-      3);
+      4);
   }
   Tests.EndTest();
 
@@ -2328,7 +2331,7 @@ int OnInit()
       restored.DealCount(),
       1);
 
-    // CR-06: STATE v4 must reject a mapped positive-fill Snapshot if its
+    // CR-06: STATE v4/v5 must reject a mapped positive-fill Snapshot if its
     // retained Deal evidence is missing, rather than silently restoring it.
     string missing_evidence_payload = "";
     string mapped_snapshot_fields[];
@@ -2338,7 +2341,9 @@ int OnInit()
       mapped_snapshot_fields);
     int removed_deal_records = 0;
     if(mapped_snapshot_field_count > 21 &&
-       mapped_snapshot_fields[0] == TGK_GRID_MAPPING_STATE_PAYLOAD_VERSION &&
+       (mapped_snapshot_fields[0] == TGK_GRID_MAPPING_STATE_PAYLOAD_VERSION ||
+        mapped_snapshot_fields[0] ==
+          TGK_GRID_MAPPING_STATE_INITIAL_PAYLOAD_VERSION) &&
        mapped_snapshot_fields[14] == "1")
     {
       mapped_snapshot_fields[14] = "0";
@@ -2363,7 +2368,7 @@ int OnInit()
     CTGKGridEntryMappingReducer missing_evidence_restored;
     missing_evidence_restored.Initialize(UT_SYMBOL, UT_MAGIC, UT_INSTANCE);
     Tests.AssertFalse(
-      "STATE v4 mapped Snapshot without Deal evidence is rejected",
+      "STATE v5 mapped Snapshot without Deal evidence is rejected",
       missing_evidence_restored.RestoreSnapshot(
         missing_evidence_payload,
         reducer.LastSequence()));

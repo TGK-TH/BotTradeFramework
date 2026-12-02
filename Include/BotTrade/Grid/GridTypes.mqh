@@ -49,6 +49,118 @@ ENUM_TGK_GRID_LEVEL_STATE TGKGridNormalizeLevelState(
          : state;
 }
 
+// Level counts implied by the Anchor position inside the Bounds. The Engine,
+// the canonical Initial Bootstrap and the WP-06C.1 runtime all use this one
+// rule so no caller can invent a divergent Grid size.
+bool TGKGridComputeLevelCounts(
+  double lower_bound,
+  double upper_bound,
+  double anchor_price,
+  double grid_step_price,
+  int &lower_count,
+  int &upper_count,
+  int &total_count)
+{
+  lower_count = 0;
+  upper_count = 0;
+  total_count = 0;
+  if(!MathIsValidNumber(lower_bound) ||
+     !MathIsValidNumber(upper_bound) ||
+     !MathIsValidNumber(anchor_price) ||
+     !MathIsValidNumber(grid_step_price) ||
+     grid_step_price <= 0.0 ||
+     lower_bound <= 0.0 ||
+     upper_bound <= 0.0 ||
+     lower_bound > anchor_price ||
+     anchor_price > upper_bound)
+    return false;
+
+  double epsilon = grid_step_price * 0.000000001;
+  lower_count = (int)MathFloor(
+    (anchor_price - lower_bound + epsilon) / grid_step_price);
+  upper_count = (int)MathFloor(
+    (upper_bound - anchor_price + epsilon) / grid_step_price);
+  total_count = lower_count + upper_count + 1;
+  return total_count > 1 && total_count <= 1000;
+}
+
+// Deterministic Grid Level prices, measured from the Anchor outward to each
+// Bound. The Engine and the canonical Initial Bootstrap both call this one
+// function so Grid geometry never has two divergent formulas.
+// Output order: lower-side levels from lowest price toward the Anchor, then
+// upper-side levels from the Anchor toward the highest price.
+bool TGKGridBuildLevelPrices(
+  double anchor_price,
+  double grid_step_price,
+  double lower_bound,
+  double upper_bound,
+  int expected_level_count,
+  double &prices[])
+{
+  ArrayResize(prices, 0);
+  if(!MathIsValidNumber(anchor_price) ||
+     !MathIsValidNumber(grid_step_price) ||
+     !MathIsValidNumber(lower_bound) ||
+     !MathIsValidNumber(upper_bound) ||
+     grid_step_price <= 0.0 ||
+     lower_bound <= 0.0 ||
+     upper_bound <= 0.0 ||
+     lower_bound > upper_bound ||
+     anchor_price < lower_bound ||
+     anchor_price > upper_bound ||
+     expected_level_count < 0)
+    return false;
+
+  double epsilon = grid_step_price * 0.000000001;
+  int lower_count = (int)MathFloor(
+    (anchor_price - lower_bound + epsilon) / grid_step_price);
+  int upper_count = (int)MathFloor(
+    (upper_bound - anchor_price + epsilon) / grid_step_price);
+  int total_count = lower_count + upper_count;
+
+  if(total_count != expected_level_count ||
+     ArrayResize(prices, total_count) != total_count)
+    return false;
+
+  int output_index = 0;
+
+  // Store lower-side levels from lowest price toward Anchor.
+  for(int step_index = lower_count - 1; step_index >= 0; step_index--)
+  {
+    prices[output_index] =
+      anchor_price - grid_step_price * (step_index + 1);
+    output_index++;
+  }
+
+  // Store upper-side levels from Anchor toward highest price.
+  for(int step_index = 0; step_index < upper_count; step_index++)
+  {
+    prices[output_index] =
+      anchor_price + grid_step_price * (step_index + 1);
+    output_index++;
+  }
+
+  return output_index == total_count;
+}
+
+// Initial Level state relative to the reference price. A BUY Grid activates
+// levels at/above the reference price; a SELL Grid activates levels at/below
+// it. The Rule is shared so the Engine and the Initial Bootstrap agree.
+ENUM_TGK_GRID_LEVEL_STATE TGKGridInitialLevelState(
+  ENUM_TGK_GRID_MODE mode,
+  double level_price,
+  double reference_price)
+{
+  if(mode == TGK_GRID_MODE_BUY)
+    return (level_price >= reference_price)
+           ? TGK_GRID_LEVEL_WAIT_ACTIVATION
+           : TGK_GRID_LEVEL_READY;
+
+  return (level_price <= reference_price)
+         ? TGK_GRID_LEVEL_WAIT_ACTIVATION
+         : TGK_GRID_LEVEL_READY;
+}
+
 // Persisted state for one Grid Instance.
 // Keep this structure strategy-neutral so V1 and V2 can share the Grid Engine.
 struct STGKGridInstanceData
