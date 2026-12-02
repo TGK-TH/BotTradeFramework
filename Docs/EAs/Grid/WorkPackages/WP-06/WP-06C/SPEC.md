@@ -130,12 +130,12 @@ Automatic Position Mapping remains the default path. WP-06C must also preserve a
 - Normal candidate runtime orchestration through existing Candidate → Resolver → Policy → Adapter path
 - Keep Mapping proposal source (Automatic now; future Manual resolver deferred) separate from shared ownership/evidence validation and canonical durable Mapping commit; no Manual Mapping UI or operation in WP-06C
 - Exact WP-06B completed-fill projection consumption
-- Stable Position confirmation and WP-05C reconciliation before Mapping/ACTIVE
+- Stable Position confirmation → durable POSITION_MAPPING + ACTIVE through the Reducer → Coordinator hydration → fresh WP-05C snapshot reconciliation and Gate release
 - Coordinator reconciliation and deferred candidate behavior
 - Production EA OnTick/OnTimer integration and bounded serialized worker ordering
 - Existing Position management continues outside Bounds; no new entry outside Bounds
 
-Implementation order is C.1 then C.2. Design/planning and test-plan preparation may proceed in parallel; implementation, user verification and formal CTO review remain sequential one card at a time.
+Implementation order is C.1 then C.2. Design/planning and test-plan preparation may proceed in parallel; implementation, user verification and formal CTO review remain sequential one card at a time. C.2 detailed draft/review: [SPEC](WP-06C.2/SPEC.md) · [TEST_PLAN](WP-06C.2/TEST_PLAN.md) · [CTO DESIGN REVIEW](WP-06C.2/DESIGN_REVIEW.md). C.2 review is conditional pending OQ-C2-01; implementation is not authorized.
 
 ## Acceptance Criteria
 - Fresh Grid waits outside Bounds and sends no request.

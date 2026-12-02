@@ -136,7 +136,7 @@ Retain B-01..B-09 and add at least:
 - B-18: History selection, ticket enumeration, DEAL_ORDER or matching Deal property read failure => incomplete; retry counter counts failed full acquisition attempts only.
 - B-19: Snapshot v1/v2 compatibility, Deal v1 legacy handling, Deal v2/finalization v3 persistence and replay/compaction.
 - B-20: Initial Intent pre-Config-Epoch projection is accepted by the correlator without creating normal configuration or Anchor state.
-- B-21: WP-06C handoff order: durable finalized Deal set → complete/stable Position Snapshot → WP-05C reconciliation → WP-06C Mapping/Bootstrap. Any earlier Mapping attempt is rejected.
+- B-21: verifies that Mapping before durable Deal finalization is rejected and finalized evidence is available for the WP-06C handoff. It does not exercise WP-05C or the stable Position Acquirer. The C.2 order is: finalized Deal set → complete/stable Position Snapshot → durable WP-06C.2 Mapping → fresh WP-05C reconciliation/Gate release.
 
 Every test remains no-trade and uses fake Event/History/Deal/Reducer/Snapshot ports.
 

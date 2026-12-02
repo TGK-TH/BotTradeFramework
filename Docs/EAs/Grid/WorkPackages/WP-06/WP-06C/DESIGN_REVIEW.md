@@ -1,7 +1,7 @@
 # WP-06C — CTO Design Review
 
 วันที่: 2026-12-01
-สถานะ: DESIGN COMPLETE — D-06-03 and D-06-08..D-06-10 PO-approved; WP-06C.1 implementation authorized 2026-12-01; WP-06C.2 not authorized
+สถานะ: Parent Design/Planning complete for C.1 and shared contract; D-06-03 and D-06-08..D-06-10 PO-approved. WP-06C.1 DONE/CTO APPROVED. WP-06C.2 detailed Design Review started 2026-12-02 and is CONDITIONAL pending OQ-C2-01; implementation not authorized
 
 ## 1. Review Scope and Evidence
 
@@ -19,7 +19,7 @@ This review is design/planning only. No MQL5 source or test code was changed, no
 
 ### WP-05C
 - `GridOpenPositionSnapshot.mqh` acquires a complete/stable Owned Position Set through two full account scans and bounded retries.
-- Current stable record includes Position Identifier, Ticket, Symbol, Magic and Volume. It does not include `POSITION_PRICE_OPEN`.
+- WP-06C.1 added `POSITION_PRICE_OPEN` to `STGKGridOpenPositionRecord`; the Acquirer compares it across both scans as part of the stable Position set. WP-05C does not compare it to Deal VWAP; the C.1/C.2 caller performs the one-tick VWAP validation.
 - `GridOpenPositionReconciliation.mqh` reconciles existing Mapping metadata and Full Close evidence. For an unmapped live Position it only accepts the Position as unresolved evidence when a durable Deal Association links it to the one unresolved Request.
 - WP-05C does **not** create Position Mapping. It currently has no caller that emits `TGK_GRID_MAPPING_RECORD_POSITION_MAPPING`.
 - Reducer `ApplyPositionMapping()` already validates finalized positive-fill evidence, exact Position Identifier, aggregate volume and Deal count, then creates Mapping + ACTIVE and clears the unresolved Request in one reducer transition. It has no Production caller and does not validate Position average open price; that check belongs in the caller using the Stable Snapshot.
@@ -35,7 +35,7 @@ This review is design/planning only. No MQL5 source or test code was changed, no
 ### Production EA
 - `OnTradeTransaction` currently only enqueues Deal hints, as required.
 - `OnTimer` runs the bounded WP-06B Deal worker.
-- `OnTick` currently performs no entry evaluation.
+- `OnTick` now runs the WP-06C.1 Initial Entry runtime path; normal Grid candidate evaluation is still not wired and belongs to WP-06C.2.
 - WP-06C must introduce one serialized runtime cycle that orders Deal evidence, Initial/normal mapping, stable reconciliation, and at-most-one candidate evaluation. No candidate may be evaluated while WP-06B has pending/unresolved evidence or the Position Reconciliation Gate is closed.
 
 ## 3. Proposed Persistence Contract

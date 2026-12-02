@@ -3,7 +3,7 @@
 สถานะ: CTO Design Sign-off — APPROVED (2026-11-30); Product Owner authorized implementation on 2026-11-30. CR-01..CR-06 remediation reviewed and accepted; Product Owner reports all Grid tests PASS on the final source; CTO Formal Code Review APPROVED (2026-12-01). WP-06B complete within its approved scope. ดู [DESIGN_REVIEW.md](DESIGN_REVIEW.md) และ [CODE_REVIEW.md](CODE_REVIEW.md).
 
 ## Objective
-เชื่อม Entry Request ที่บันทึกถาวรแล้วกับ Entry Deal จริงของ MT5 ด้วย Order Ticket ที่ตรงกันทุกประการ ก่อนส่งหลักฐานให้ WP-05C ตรวจสอบ Position และทำ Mapping
+เชื่อม Entry Request ที่บันทึกถาวรแล้วกับ Entry Deal จริงของ MT5 ด้วย Order Ticket ที่ตรงกันทุกประการ ก่อนส่ง completed-fill evidence ให้ WP-06C.2 ตรวจ Stable Position และทำ durable Mapping; WP-05C ทำ fresh reconciliation หลัง Mapping เท่านั้น
 
 ## Scope — Minimum Required
 1. รับ TRADE_TRANSACTION_DEAL_ADD ผ่าน OnTradeTransaction แบบสั้น ๆ โดยเก็บ exact `trans.deal` พร้อม `trans.order` เป็น callback hint ลง fixed-capacity queue/dirty flag เท่านั้น; durable persisted Order Ticket และ `DEAL_ORDER` เป็น authority. ห้ามแก้ Reducer, เขียน Journal, ทำ Mapping หรือสแกน History ใน callback
@@ -13,7 +13,7 @@
 5. Deal evidence เป็น provisional จนกว่า exact-order History scan จะ complete และ History Order จะเป็น terminal; บันทึก durable `ENTRY_ORDER_FINALIZED` ก่อนอนุญาตให้ WP-06C ทำ Mapping/Bootstrap
 6. Deal Ticket ซ้ำพร้อม evidence tuple เหมือนเดิมต้องเป็น idempotent no-op ทั้ง live apply, Journal replay และ Snapshot restore; Ticket เดิมแต่ field ใดต่างกันต้องเป็น Recovery Error
 7. มี bounded exact-order History fallback เมื่อ callback หาย, queue overflow หรือเริ่มทำงานโดยมี accepted unresolved Request และ Order Ticket ที่บันทึกไว้แล้ว
-8. Terminal normal Request ที่ complete History ยืนยันว่าไม่มี Deal ต้องบันทึก durable no-fill resolution และคืน target สู่ READY; terminal partial fill ที่มี Deal ถูกต้องรับตาม actual filled volume หลัง stable Position reconciliation
+8. Terminal normal Request ที่ complete History ยืนยันว่าไม่มี Deal ต้องบันทึก durable no-fill resolution และคืน target สู่ READY; terminal partial fill ที่มี Deal ถูกต้องส่งต่อให้ WP-06C.2 ตรวจ Stable Position evidence และทำ Mapping ตาม actual filled volume
 9. Initial Entry ที่ terminal no-fill ให้กลับ WAIT_INITIAL_ENTRY ตาม D-06-03; incomplete/contradictory evidence ทุกกรณีเข้า Recovery Error และปิด Entry Gate
 
 ## Explicitly Out of Scope
@@ -30,7 +30,7 @@
 - ห้ามใช้ Comment, ราคาโดยประมาณ, เวลาใกล้เคียง หรือ Magic เพียงอย่างเดียวเพื่อจับคู่
 - Deal ต้องเป็น entry/increasing exposure และทิศทางตรงกับ Request; Symbol/Magic ต้องตรงกับ Instance; Ticket/Identifier ต้อง valid; Volume/Price ต้องเป็นค่าบวกและถูกต้อง
 - หลาย Deals อนุญาตเฉพาะ Position Identifier เดียวและยอดรวมไม่เกิน Requested Volume; Position Identifier ที่สองหรือ volume เกินเป็น Recovery Error
-- Deal Association ต้อง durable ก่อน WP-05C reconciliation; callback receipt หรือ execution result ไม่ใช่ fill confirmation
+- Deal Association ต้อง durable ก่อน WP-06C.2 ทำ Position Mapping และ WP-05C post-Mapping reconciliation; callback receipt หรือ execution result ไม่ใช่ fill confirmation
 
 ## Durable Evidence Projection
 เพิ่ม versioned Deal Association v2 evidence ให้เก็บอย่างน้อย:
@@ -82,7 +82,7 @@ WP-06B ต้องรับ typed INITIAL_ENTRY Request จาก WP-06C ได
 - Duplicate/out-of-order callback และ History observation ให้ผล deterministic
 - Callback loss/queue overflow/unresolved startup ถูกกู้ด้วย bounded exact-order History path
 - Invalid, incomplete หรือ conflicting evidence ไม่สร้าง durable association ที่ผิด และ Entry Gate ยังคงปิด
-- WP-05C ทำ Mapping ได้หลัง Deal Association durable และ Position Snapshot complete/stable เท่านั้น
+- WP-06C.2 ทำ Mapping ได้หลัง Deal Association durable และ Position Snapshot complete/stable เท่านั้น; WP-05C ทำ fresh Position reconciliation หลัง Mapping และไม่สร้าง Mapping เอง
 - Focused fake Event/History/Reducer tests และ no-trade Grid Regression ผ่าน; CTO Review APPROVED
 
 ## Dependencies

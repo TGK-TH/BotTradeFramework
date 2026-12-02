@@ -31,7 +31,7 @@
 | C-17 | Repeated ticks while Request unresolved | No duplicate request |
 | C-18 | Better candidate appears while Request unresolved | Existing deferred-candidate policy preserved; no second request |
 | C-19 | Multiple levels crossed in one price move | One candidate only; BUY lowest / SELL highest per existing contract |
-| C-20 | Evidence arrives during tick | Persist Deal Association and reconcile stable snapshot before price evaluation |
+| C-20 | Evidence arrives during tick | Persist Deal Association; validate Stable Position; commit Mapping through Reducer; complete fresh WP-05C reconciliation before price evaluation |
 | C-21 | Price moves outside Bounds while Position exists | No new entry; existing management path still runs |
 | C-22 | Foreign Symbol/Magic Position is present | Not mapped or managed |
 | C-23 | EA reinitializes while Initial Intent unresolved, with accepted result + positive exact Order Ticket | Restore same Request ID and exact captured config; no duplicate request |
@@ -72,7 +72,7 @@
 | C-56 | Durable Manual Mapping succeeds but WP-05C fresh-snapshot reconciliation fails | Keep Entry Gate closed; preserve durable mapping/evidence for recovery |
 | C-57 | Durable Manual Mapping and WP-05C fresh-snapshot reconciliation both pass | Entry Gate may reopen; replay is idempotent and mapping is auditable |
 
-These C-51..C-57 cases define future resolver compatibility/acceptance; they do not require a Manual Mapping UI or resolver implementation in WP-06C. Current WP-06C implementation tests must still prove C-50 fail-closed preservation and the shared validator/persistence seam is not coupled to an automatic-only source.
+These C-51..C-57 cases define future resolver compatibility/acceptance; they do not require a Manual Mapping UI or resolver implementation in WP-06C. Current WP-06C implementation tests must still prove C-50 fail-closed preservation and the shared validator/persistence seam is not coupled to an automatic-only source. WP-06C.2 supplemental cases C-58..C-81 are defined in [WP-06C.2/TEST_PLAN.md](WP-06C.2/TEST_PLAN.md); its design remains conditional pending OQ-C2-01.
 
 ## Regression
 - Entry Adapter/Pipeline and accepted-request persistence

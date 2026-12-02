@@ -19,7 +19,7 @@
 | B-05 | History Order/Deal selection หรือ required property read ล้มเหลว/ไม่ครบ | ห้ามสรุปว่าไม่มี Fill; Request unresolved และ Entry Gate ปิด |
 | B-06 | Deal ไม่ตรง Symbol/Magic/direction/entry type หรือมี invalid Ticket/Position ID/Volume/Price | ไม่สร้าง Association; fail closed ตามประเภทความผิดปกติ |
 | B-07 | Order เดียวให้หลาย Position Identifiers หรือ aggregate volume เกิน Request | Recovery Error; ห้าม Mapping/ACTIVE ภายใต้ contract ปัจจุบัน |
-| B-08 | ตรวจลำดับ Deal Association → complete/stable Position Snapshot → WP-05C | WP-05C Mapping ได้หลัง durable evidence เท่านั้น; หากเรียกก่อนต้องคง unresolved/orphan และ gate ปิด |
+| B-08 | ตรวจลำดับ Deal Association → complete/stable Position Snapshot → WP-06C.2 Mapping → WP-05C post-Mapping reconciliation | WP-06C.2 ทำ Mapping หลัง durable evidence เท่านั้น; WP-05C ตรวจ Mapping ที่ durable แล้วและไม่สร้าง Mapping เอง |
 | B-09 | Persist/reload/replay versioned Deal evidence รวมถึง legacy record ที่ field ไม่ครบ | v2 evidence คงค่าและ idempotency หลัง replay; ห้าม fabricate Order Ticket/Deal Price จาก legacy record |
 
 ## Additional Required Tests (Design Review Closure)
@@ -37,7 +37,7 @@
 | B-18 | HistorySelect, ticket enumeration, DEAL_ORDER or required matching Deal property read fails | Mark acquisition incomplete; retry counter counts failed/incomplete full acquisitions, not successful pagination cycles |
 | B-19 | Read STATE Snapshot v1/v2 and legacy Deal v1; persist/replay/compact Deal v2 and finalization record | Backward readers preserved; no fabricated legacy fields; Journal schema v3 gates record type 7 |
 | B-20 | Typed INITIAL_ENTRY has no normal Config Epoch | Correlator accepts typed projection without creating normal Config/Anchor/Epoch; WP-06C retains Bootstrap ownership |
-| B-21 | Attempt Mapping before finalized Deal set and stable Position snapshot; then correct handoff | Earlier Mapping rejected; order is finalized Deal set → complete/stable Position Snapshot → WP-05C reconciliation → WP-06C Mapping/Bootstrap |
+| B-21 | Attempt Mapping before finalized Deal set; then verify finalized evidence is available for the C.2 handoff | Mapping before finalization is rejected; this WP-06B test proves finalization-before-Mapping only. Stable Position snapshot → durable WP-06C.2 Mapping → fresh WP-05C reconciliation is tested by WP-06C C-38/C-41 and the WP-06C.2 Test Plan |
 
 ## Additional Implementation Tests
 
