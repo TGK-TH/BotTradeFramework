@@ -1,6 +1,6 @@
 # WP-06D — Position Management, TP & Configuration Reset
 
-สถานะ: CTO Design — D-06-01 TP contract approved; CTO retry defaults specified for PO review before implementation; implementation NOT authorized
+สถานะ: CTO Design — D-06-01 TP contract, D-06-11 TP retry policy and D-06-12 Reset Close retry policy approved by Product Owner; implementation NOT authorized
 
 ## Objective
 Integrate safe broker-side TP management, Position lifecycle handling, and Mode/GridStep reset orchestration. Existing owned Positions must remain managed even when new entries are blocked.
@@ -26,7 +26,7 @@ Integrate safe broker-side TP management, Position lifecycle handling, and Mode/
 - After WP-05C confirms a newly opened Position, select it by current Ticket and revalidate Symbol/Magic/Identifier before TP modification.
 - Treat a successful CTrade method return as a request result only. Verify the resulting Position SL/TP properties from a fresh selection; the stored TP must equal the intended target within Symbol tick precision.
 - If TP is absent/wrong or the modify result is retryable/uncertain, retain Position Mapping and ACTIVE, block additional new Entries for that Instance, and retry only after a fresh Position reselect/revalidation. Do not send repeated modify calls in the same processing cycle.
-- Use a bounded retry policy (default maximum 3 attempts, one attempt per serialized management cycle). After exhaustion or a non-retryable rejection, enter visible POSITION_PROTECTION_ERROR and keep new-entry gate closed. Do not silently accept an unprotected Position and do not auto-close it as a fallback.
+- Use the Product Owner-approved D-06-11 bounded retry policy: maximum 3 attempts per Position Identifier including the initial attempt, with at most one attempt per serialized management cycle. After exhaustion or a non-retryable rejection, enter visible POSITION_PROTECTION_ERROR and keep new-entry gate closed. Do not silently accept an unprotected Position and do not auto-close it as a fallback.
 - A later successful verification clears the protection error. Retry counters/state must be deterministic and restart-safe; if outcome cannot be established, fail closed and require recovery.
 
 ## TP Retouch / Re-entry Contract
@@ -40,7 +40,7 @@ Integrate safe broker-side TP management, Position lifecycle handling, and Mode/
 - Reset starts only from the Lifecycle's explicit CLOSE_REQUIRED state.
 - Each close request is issued only for a currently reselected and revalidated owned Position.
 - After a close attempt, do not infer closure from the CTrade return. Acquire a fresh complete/stable snapshot and reconcile.
-- If Position Identifier remains with positive volume, keep mapping/ACTIVE and retry only after a fresh snapshot/reselection in a later serialized cycle; maximum 3 close attempts per Position Identifier, one per cycle. Persist attempt/status in Lifecycle orchestration metadata keyed by exact Position Identifier. Never issue duplicate close requests while a previous result is unresolved.
+- If Position Identifier remains with positive volume, keep mapping/ACTIVE and retry only after a fresh complete/stable snapshot and exact Position reselection/ownership/Identifier revalidation in a later serialized cycle; maximum 3 close attempts per Position Identifier including the initial attempt, with at most one attempt for that Identifier per cycle. Persist attempt/status in Lifecycle orchestration metadata keyed by exact Position Identifier. Never issue duplicate close requests while a previous result is unresolved.
 - After 3 unsuccessful attempts or a non-retryable close rejection, enter RESET_CLOSE_ERROR, keep reset pending and new-entry gate closed; do not force-clear mapping, assume flat or auto-rebuild. Continue safe TP/Position observation and require explicit recovery.
 - Partial Close remains ACTIVE while volume > 0. Full Close is only stable-snapshot absence.
 - Any invalid/unstable snapshot, storage failure, or remaining mapping blocks reset commit/rebuild.
@@ -58,7 +58,7 @@ Integrate safe broker-side TP management, Position lifecycle handling, and Mode/
 
 ## Dependencies
 - WP-06A/B/C and WP-05A/B/C accepted
-- D-06-01 TP contract approved
+- D-06-01 TP contract, D-06-11 TP retry policy and D-06-12 Reset Close retry policy approved
 - Existing reset/close Runtime and CTrade close adapter
 - WP-05C complete/stable snapshot and reason-free reconciliation contract
 

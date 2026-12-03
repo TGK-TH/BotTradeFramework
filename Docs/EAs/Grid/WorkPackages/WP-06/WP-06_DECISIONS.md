@@ -1,7 +1,7 @@
 # WP-06 — Design Decisions / Open Questions
 
-อัปเดต: 2026-12-01
-สถานะ: WP-06A DONE; WP-06B DONE with CTO Formal Code Review APPROVED (CR-01..CR-06; 11 affected programs compile 0 errors/0 warnings; PO reports all current Grid tests PASS). WP-06C Design/Planning complete; D-06-08..D-06-10 approved. WP-06C.1 implementation authorized 2026-12-01; WP-06C.2 not authorized. WP-06D/E not authorized.
+อัปเดต: 2026-12-03
+สถานะ: WP-06A/B/C DONE with CTO Formal Code Reviews APPROVED. D-06-08..D-06-10 approved; D-06-11 TP retry policy and D-06-12 Reset Close retry policy approved by Product Owner on 2026-12-03. WP-06D design decisions are approved for planning; WP-06D implementation NOT authorized. WP-06E implementation NOT authorized.
 
 ## Confirmed Product Constraints
 - Goal: operational functional Grid V1 in MT5 Strategy Tester before Demo.
@@ -23,12 +23,6 @@
 - After TP close, Level must not re-enter until original Entry Level is retouched/crossed.
 - Full Close remains reason-free; no TP/SL/manual Closing Deal classification.
 - WP-06D verifies this behavior and defines TP modification failure handling.
-
-## WP-06D — CTO Proposed Safety Defaults (Product Owner review required)
-- Verify broker-side TP after every modification by reselecting the exact Position; request return alone is not proof.
-- TP protection retry: maximum 3 attempts, one per serialized management cycle. Persist per-Position status/count in Lifecycle orchestration metadata keyed by Position Identifier. Exhaustion/non-retryable failure => POSITION_PROTECTION_ERROR, new-entry gate closed, no automatic close.
-- Reset close retry: maximum 3 attempts per Position Identifier, one per serialized cycle, after fresh snapshot/reselection. Exhaustion => RESET_CLOSE_ERROR; keep reset pending and gate closed; never clear mapping or rebuild.
-- These are CTO safety defaults, not a change to the PO-approved TP price rule. Product Owner must explicitly accept or revise these retry/error defaults before WP-06D implementation.
 
 ## D-06-02 — Minimal Strategy Tester Probe (CLOSED)
 - Product Owner accepted closure on 2026-11-28 after R-03 evidence and CTO review.
@@ -97,6 +91,22 @@
 - Automatic and future Manual proposals share the same validation and commit path: exact ownership; durable Request/Order/Deal association; Position Identifier/Ticket; volume; Position open-price vs Deal VWAP within one tick where applicable; valid target Level/Anchor; uniqueness/no conflict; and a fresh complete/stable snapshot revalidated at commit.
 - User confirmation authorizes only the proposed eligible association. Commit through the existing canonical `POSITION_MAPPING` Journal + Reducer path, append/flush before publication, idempotent replay and audit diagnostics. No parallel mapping store, direct mutation or validation bypass.
 - Entry Gate reopens only after durable Mapping and WP-05C fresh-snapshot reconciliation. If evidence cannot prove ownership or association, reject and remain in Recovery Error.
+
+## D-06-11 — TP Protection Retry Policy (Product Owner approved 2026-12-03)
+- Maximum 3 TP modification attempts per Position Identifier, including the initial attempt (not 1 initial attempt plus 3 retries).
+- At most 1 attempt per serialized management cycle. Every attempt requires fresh Position reselection and exact ownership/Identifier revalidation.
+- Persist per-Position protection status and attempt count in Lifecycle orchestration metadata keyed by Position Identifier; retry state must survive restart and must not silently reset.
+- Verify broker-side TP after every modification by freshly selecting the exact Position; CTrade/request return alone is not proof of protection.
+- Exhaustion or non-retryable failure => `POSITION_PROTECTION_ERROR`, close the new-entry gate, retain Position Mapping/ACTIVE, and do not automatically close the Position.
+- This decision approves TP retry/error behavior only. Reset close retry behavior is governed separately by D-06-12.
+
+## D-06-12 — Reset Close Retry Policy (Product Owner approved 2026-12-03)
+- Maximum 3 close attempts per Position Identifier, including the initial attempt (not 1 initial attempt plus 3 retries).
+- At most 1 close attempt for a given Position Identifier per serialized management cycle. Before each attempt, acquire a fresh complete/stable Position snapshot, then freshly reselect the exact Position and revalidate exact ownership and Position Identifier.
+- Persist per-Position reset-close status and attempt count in Lifecycle orchestration metadata keyed by Position Identifier; the state must survive restart and must never silently reset.
+- Never issue a duplicate close request while a previous close outcome remains unresolved. A CTrade/request return alone does not prove closure; only the fresh complete/stable snapshot and WP-05C reconciliation establish whether the Position remains or is fully closed.
+- After 3 unsuccessful attempts or a non-retryable close rejection, enter `RESET_CLOSE_ERROR`, keep reset pending and the new-entry gate closed; retain Position Mapping/ACTIVE while the Position remains. Do not force-clear mapping, assume flat, commit reset or rebuild geometry.
+- Continue safe Position/TP observation and require explicit recovery. Partial Close remains ACTIVE while positive volume remains; Full Close requires stable-snapshot absence.
 
 ## WP-06 Contract Summary
 - WP-06A: canonical-first startup, D-06-04 Fixed Lot schema amendment + safe legacy migration (dedicated journal record, Reducer projection and versioned Snapshot compatibility), Lifecycle mirror validation, stable Position reconciliation and gate release.

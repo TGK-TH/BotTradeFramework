@@ -1,6 +1,6 @@
 # WP-06D — Test Plan
 
-สถานะ: CTO Design — finalized; implementation NOT authorized
+สถานะ: CTO Design — TP retry policy D-06-11 and Reset Close retry policy D-06-12 approved; implementation NOT authorized
 
 ## Preconditions
 - WP-06A/B/C and WP-05A/B/C contracts available.
@@ -15,7 +15,7 @@
 | D-02 | Existing Position after GridStep input change | Existing TP unchanged; new Position uses new Step |
 | D-03 | TP modify success response but selected Position still has wrong/missing TP | Not accepted as protected; mapping retained; new-entry gate closed |
 | D-04 | Retryable/uncertain TP modification | One retry max per serialized cycle; reselect/revalidate exact Identifier each time |
-| D-05 | TP retry exhaustion/non-retryable rejection | POSITION_PROTECTION_ERROR after 3 attempts (one per serialized cycle); retry metadata survives restore; mapping/ACTIVE retained; no automatic close |
+| D-05 | TP retry exhaustion/non-retryable rejection | POSITION_PROTECTION_ERROR after maximum 3 attempts including the initial attempt (one per serialized cycle); retry metadata survives restore; mapping/ACTIVE retained; no automatic close |
 | D-06 | Foreign Symbol/Magic/Identifier | Never modified |
 | D-07 | Partial Close leaves positive volume | Position remains ACTIVE and mapped |
 | D-08 | Full Close but Position still appears in snapshot | No Full Close transition |
@@ -23,7 +23,7 @@
 | D-10 | BUY TP-side quote remains above Entry Level after close | Level cannot re-enter until Bid retouches/crosses original Entry Level |
 | D-11 | SELL TP-side quote remains below Entry Level after close | Level cannot re-enter until Ask retouches/crosses original Entry Level |
 | D-12 | Quote already crossed Entry Level before Full Close is observed | Existing normal Level/quote rules apply; no fabricated close reason |
-| D-13 | Reset close result accepted but Position remains | No duplicate close in same unresolved cycle; mapping retained; retry at most 3 attempts (one per serialized cycle); then RESET_CLOSE_ERROR without clearing mapping or rebuilding |
+| D-13 | Reset close result accepted but Position remains | No duplicate close while prior outcome is unresolved; maximum 3 attempts per Position Identifier including initial, at most 1 attempt for that Identifier per serialized cycle; fresh complete/stable snapshot + exact Position reselection/ownership/Identifier revalidation before each attempt; restart-safe attempt metadata; then RESET_CLOSE_ERROR with reset pending, gate closed, mapping retained and no rebuild |
 | D-14 | Invalid/unstable snapshot or storage failure during reset | No Full Close, reset commit or rebuild |
 | D-15 | Mode change with owned Positions | Close owned only → stable flat proof → commit new Mode → WAIT_INITIAL_ENTRY |
 | D-16 | GridStep change with owned Positions | Close owned only → stable flat proof → commit new Step → same Anchor geometry rebuilt |
