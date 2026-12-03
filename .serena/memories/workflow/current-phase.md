@@ -19,15 +19,18 @@ Updated: 2026-12-02
 - D-06-09 applies to Initial Entry: if actual Initial Deal VWAP slips outside captured Bounds, enter Recovery Error, preserve evidence, do not shift/widen Bounds, fabricate geometry, promote Anchor or auto-close.
 - D-06-10: Automatic Mapping default; ambiguity/orphan/conflict fails closed; future manual resolver seam only for proven same-instance ownership and same canonical validation/journal/reducer path.
 
-## WP-06C.2 — IMPLEMENTATION AUTHORIZED; FRESH BASELINE PENDING
+## WP-06C.2 — IMPLEMENTATION COMPLETE; CTO REVIEW CHANGES_REQUESTED
 - Design / Planning Review completed 2026-12-02; OQ-C2-01 approved and incorporated.
-- Product Owner explicitly authorized WP-06C.2 Implementation on 2026-12-02 and selected Freebuff.
-- Product Owner reported the fresh full no-trade Grid Regression baseline PASS on 2026-12-02; the implementation start gate is satisfied and Freebuff is cleared to begin within the approved scope.
-- Trello Card #27 remains In Progress: https://trello.com/c/P71HAXeY/27-wp-06c2-normal-entry-runtime-position-mapping
-- Authoritative SPEC, TEST_PLAN and DESIGN_REVIEW are under Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/.
-- Current live repository check on 2026-12-02: branch feature/grid-trading, ahead 2, clean Working Tree; no staged/unstaged/untracked changes. git diff --check and git diff --cached --check passed. No source/test changes made.
-- No Commit/Push/Stage/Unstage or destructive Git commands. WP-06D/E remain unauthorized.
+- Product Owner authorized implementation on 2026-12-02 and selected Freebuff. Fresh no-trade Grid Regression baseline passed before implementation.
+- Freebuff implementation complete; Product Owner reports all affected test files / full no-trade Grid Regression PASS on 2026-12-03.
+- CTO Formal Code Review completed 2026-12-03: CHANGES_REQUESTED, NOT APPROVED. Review: `Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/CODE_REVIEW.md`.
+- CR-C2-01 [P1]: SPEC §10 and TEST_PLAN C-64 conflict on INVALID/UNSTABLE/stale snapshot handling. Runtime returns REQUEST_UNRESOLVED for failed Acquire and failed Consume without inspecting snapshot.status. Resolve contract and add separate tests.
+- CR-C2-02 [P2]: new runtime suite drives BUY only; add direct SELL-mode runtime test for Bid Bounds and SELL-highest candidate.
+- CR-C2-03 [P2]: annotate historical WP-05A CR02-01 docs as superseded by C.2 SPEC §7.
+- CR-C2-04 [P3]: trailing whitespace at test_grid_normal_entry_runtime.mq5:972; Implementation Report must reflect PO PASS and actual staged/uncommitted state.
+- Seven Freebuff paths are staged and uncommitted; branch feature/grid-trading was ahead 1 at review time. CTO did not Stage/Unstage/Commit/Push or modify source/tests; CTO added untracked CODE_REVIEW.md only.
+- Trello Card #27 remains In Progress; description and review comment updated 2026-12-03. Do not close until remediation, PO re-test and CTO approval.
 
 ## WP-06D / WP-06E
-- Not authorized. WP-06D TP/reset retry defaults still need PO decision; WP-06E Strategy Tester trade execution requires separate authorization.
+- Not authorized. WP-06D TP/reset retry defaults still require PO decision; WP-06E Strategy Tester trade execution requires separate authorization.
 - Multi-Position Architecture #16 remains Product Backlog until after Tester validation and before Demo.

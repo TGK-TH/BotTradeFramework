@@ -5,6 +5,8 @@
 **Reviewed against:** `SPEC.md`, `TEST_PLAN.md`, `IMPLEMENTATION_TASK.md`, `IMPLEMENTATION_REPORT.md`, CR-01/02/03 review-fix handoffs and the complete staged diff.
 **User verification:** User confirmed on 2026-11-24 that the complete no-trade Grid Regression test set passed, including CR02-01…04 and CR03-01. Freebuff's implementation report records MetaEditor Compile PASS (0 errors, 0 warnings) for both Adapter consumers.
 
+> **Historical addendum — 2026-12-03 (WP-06C.2 CTO finding CR-C2-03).** This review is preserved unchanged as the record of the WP-05A.2 decision on 2026-11-24. One expectation it approved was later superseded: CR02-01 asserted that an Anchor activation must be **rejected** when the Reducer's canonical Anchor is already `READY`. WP-06C.2 SPEC §7 (approved 2026-12-02) instead requires that exact state to be treated as an idempotent already-durable state, confirmed **without** a duplicate `ANCHOR_STATE` append, because the SPEC also permits the conservative in-memory reverse transition `READY → WAIT_ACTIVATION`. `test_grid_entry_execution.mq5` was therefore rewritten (`RunAnchorActivationConfirmedWhenCanonicalReady`, title "CR02-01 already canonical READY activation is confirmed without an append"). Current authority for that behavior is WP-06C.2 SPEC §7; see `Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/IMPLEMENTATION_REPORT.md` §11 and §12. Do not read the CR02-01 rejection expectation below as current behavior.
+
 ## 1. Scope and repository state
 
 Reviewed WP-05A.2 source, tests and documentation, including the CR-01 implementation commit and the current uncommitted CR-02/CR-03 review-fix changes.

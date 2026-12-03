@@ -49,6 +49,8 @@ C-51..C-57 do not authorize Manual Mapping UI or adoption of Foreign/unowned Pos
 | C-80 | Unit Test invokes normal candidate/mapping path | Static/fake-port checks prove no CTrade, OrderSend, .Buy() or .Sell() call |
 | C-81 | Normal fill VWAP is outside Bounds although request-time executable quote was inside | Allow exact Mapping; preserve Anchor/geometry and Bounds; do not auto-close; block subsequent new Requests while executable quote is outside Bounds; continue reconciliation |
 
+> **C-64 reconciliation — 2026-12-03 (CTO finding CR-C2-01).** C-64 above is reconciled with SPEC §10 and is no longer expected to reject-and-reacquire silently. It is exercised as three cases, and an `INVALID` acquisition, an exhausted `UNSTABLE` acquisition and a rejected/stale consume token each enter Recovery Required with no Mapping, no ACTIVE publication and the Request left durably unresolved. The CTO recommendation (2026-12-03) is that the Acquirer's bounded internal retries are the only retry; a next-cycle retry instead would require an explicit SPEC §10 change. Tests: `RunC64InvalidSnapshotFailsClosed`, `RunC64ExhaustedUnstableSnapshot`, `RunC64StaleConsumeTokenFailsClosed` in `test_grid_normal_entry_runtime.mq5`; the row text above is preserved unchanged.
+
 ## 4. Suggested test suite allocation
 
 | Test EA / suite | Coverage |

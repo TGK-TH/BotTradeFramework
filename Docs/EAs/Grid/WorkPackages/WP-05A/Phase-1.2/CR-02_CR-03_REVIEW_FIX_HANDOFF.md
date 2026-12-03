@@ -6,6 +6,8 @@
 **Branch:** `feature/grid-trading`
 **Review result:** CHANGES REQUESTED — CR-02 (P1), CR-03 (P2)
 
+> **Historical addendum — 2026-12-03 (WP-06C.2 CTO finding CR-C2-03).** This handoff is preserved unchanged. Its CR-02 requirement, as later tested by CR02-01, expected an Anchor activation to be **rejected** when the Reducer's canonical Anchor is already `READY`. That expectation is superseded by WP-06C.2 SPEC §7 (approved 2026-12-02), which requires the already-canonical-READY state to be **confirmed without a duplicate append**; the test is now `RunAnchorActivationConfirmedWhenCanonicalReady`. Current authority: WP-06C.2 SPEC §7, with evidence in `Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/IMPLEMENTATION_REPORT.md` §11 and §12.
+
 ## 1. Objective
 
 Address the two findings from the CTO review of commit `5206d1f`:

@@ -16,6 +16,16 @@ machine (2026-11-24, 0 errors / 0 warnings for both affected programs); see
 every test file PASS; runtime execution is therefore user-reported evidence, not
 a Freebuff run.
 
+## 0. Historical addendum — CR02-01 expectation superseded (2026-12-03)
+
+This report records the WP-05A.2 review fix as it was implemented and approved on 2026-11-24; it is not rewritten retroactively. One expectation changed later, and the WP-06C.2 CTO review record CR-C2-03 requires this note:
+
+- **As reviewed here**, CR02-01 asserted that an Anchor activation is **rejected** when the Reducer's canonical Anchor is already `READY`, appending nothing and leaving the pending activation in place.
+- **WP-06C.2 SPEC §7 (approved 2026-12-02)** requires the opposite for the current contract: `RecordAnchorActivation()` must treat a canonical Anchor already `READY` plus a pending Coordinator activation as an already-durable state, **confirm** it, and append **no duplicate** `ANCHOR_STATE` record. The SPEC also explicitly keeps the conservative in-memory reverse transition `READY → WAIT_ACTIVATION` as a legal runtime state, which makes this case reachable in the C.2 Normal Entry Runtime.
+- The current test is `RunAnchorActivationConfirmedWhenCanonicalReady` in `Experts/TGK/Tests/Grids/test_grid_entry_execution.mq5` (title: "CR02-01 already canonical READY activation is confirmed without an append").
+
+Current authority is WP-06C.2 SPEC §7; evidence and the C.2 decision are in `Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/IMPLEMENTATION_REPORT.md` (§11, §12). The WP-05A.2 approval of 2026-11-24 stands for the code that existed then.
+
 ## 1. Files changed
 
 | File | Change |

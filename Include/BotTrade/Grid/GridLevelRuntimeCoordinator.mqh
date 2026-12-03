@@ -1726,6 +1726,60 @@ public:
     return ArraySize(m_positions);
   }
 
+  // WP-06C.2 read-only capture of the one process-local deferred candidate.
+  // HydrateRuntimeState() rebuilds the Runtime and clears it, so a caller that
+  // hydrates after a durable Position Mapping can capture it first and offer it
+  // again only after the Reconciliation Gate has been released. It never
+  // creates, mutates or fabricates a candidate: an empty Slot reports false.
+  bool CaptureDeferredCandidate(
+    STGKGridLevelCandidate &candidate,
+    bool &has_candidate)
+  {
+    candidate.is_anchor = false;
+    candidate.level_index = -1;
+    candidate.level_price = 0.0;
+    has_candidate = false;
+
+    if(!m_initialized)
+      return false;
+
+    if(!m_has_deferred_candidate)
+      return true;
+
+    candidate = m_deferred_candidate;
+    has_candidate = true;
+    return true;
+  }
+
+  // WP-06C.2 validated restore. The candidate may only be reinstated into an
+  // already reconciled, otherwise idle Runtime, and only while its target is
+  // still valid and entry-eligible. A candidate whose target became ACTIVE,
+  // invalid or otherwise ineligible is discarded instead of being offered.
+  // The restored candidate is process-local: it is never made durable, and a
+  // true restart still requires a fresh observed price crossing.
+  bool RestoreDeferredCandidate(
+    STGKGridLevelCandidate &candidate)
+  {
+    if(!m_initialized ||
+       m_reconciliation_pending ||
+       m_request_unresolved ||
+       m_candidate_offered ||
+       m_has_deferred_candidate ||
+       !IsValidMapping(candidate.is_anchor, candidate.level_index) ||
+       !MathIsValidNumber(candidate.level_price) ||
+       candidate.level_price <= 0.0)
+      return false;
+
+    if(!IsCandidateEligible(candidate))
+      return false;
+
+    m_deferred_candidate.is_anchor = candidate.is_anchor;
+    m_deferred_candidate.level_index = candidate.level_index;
+    m_deferred_candidate.level_price = candidate.level_price;
+    m_has_deferred_candidate = true;
+    return true;
+  }
+
   bool TryGetPositionAt(
     int index,
     STGKGridLevelPositionRecord &position

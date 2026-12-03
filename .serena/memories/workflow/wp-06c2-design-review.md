@@ -1,39 +1,26 @@
-# WP-06C.2 Design Review — TGK BotTradeFramework
-Updated: 2026-12-02
-Status: DESIGN REVIEW COMPLETE; OQ-C2-01 approved by Product Owner. Implementation NOT AUTHORIZED.
+# WP-06C.2 Design / Implementation Review State
+Updated: 2026-12-03
 
-## Authoritative documents
-- Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/SPEC.md
-- Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/TEST_PLAN.md
-- Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/DESIGN_REVIEW.md
+## Design
+- Design / Planning Review complete 2026-12-02.
+- OQ-C2-01 approved and incorporated: normal Entry fill VWAP may slip outside Bounds while request-time executable quote was inside; exact Mapping remains allowed, do not shift Anchor/geometry, widen Bounds or auto-close; suppress new Requests while current executable quote remains outside Bounds and continue reconciliation.
+- Approved architecture and requirements remain in `SPEC.md`, `TEST_PLAN.md`, `DESIGN_REVIEW.md`.
 
-## Product Owner decision OQ-C2-01 — APPROVED 2026-12-02
-For normal Entry, if request-time executable quote passed canonical Bounds but completed-fill VWAP / POSITION_PRICE_OPEN slips outside:
-- Allow exact Position Mapping if all exact Request/Deal/Position evidence is valid.
-- Do not shift Anchor/Grid Geometry, widen Bounds or automatically close the Position.
-- Suppress new Requests while current executable-side quote is outside Bounds.
-- Continue safe evidence processing and Position reconciliation.
-- D-06-09 remains specific to Initial Entry; it is not generalized to normal fills.
+## Implementation
+- Product Owner authorized WP-06C.2 implementation on 2026-12-02 and selected Freebuff.
+- Fresh no-trade Grid Regression baseline reported PASS before implementation.
+- Freebuff implementation completed; Product Owner reports all affected test files passed on 2026-12-03.
+- Freebuff implementation/report paths are staged and uncommitted. No Commit/Push performed.
 
-## Critical design rules
-1. Exact current Request match mandatory: Request ID, Order Ticket, Request type, target kind/Level index, Config Epoch and context. Latest finalized projection may be stale.
-2. Sequence: WP-06B finalization → complete/stable Position snapshot → durable POSITION_MAPPING + ACTIVE through Reducer → Coordinator hydration → fresh WP-05C snapshot/reconciliation/Gate release. WP-05C does not create Mapping.
-3. Normal Level WAIT_ACTIVATION → READY durably recorded via existing LEVEL_STATE before Resolver/Policy/Adapter approval. Anchor activation handles canonical READY idempotently.
-4. Capture deferred candidate before post-Mapping hydration; restore after Gate release only if still eligible/unmapped. Process-local only.
-5. C.1 Bootstrap requires fresh WP-05C reconciliation before normal entries; initialize Entry Port/Adapter/Pipeline for canonical and post-Bootstrap startup.
-6. Multiple owned Positions allowed; map exactly one Position matching current fill's Position Identifier.
-7. Use persisted canonical config/Fixed Lot; BUY Bounds uses Ask, SELL uses Bid. Bounds block new Requests only; due evidence/reconciliation continues. TP/close belongs WP-06D.
-8. One shared OnTick/OnTimer worker; OnTradeTransaction enqueue-only; quote identity time_msc + Bid + Ask.
+## CTO Formal Code Review — CHANGES_REQUESTED (2026-12-03)
+- Review report: `Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/CODE_REVIEW.md`.
+- CR-C2-01 [P1]: SPEC §10 says INVALID/UNSTABLE/stale snapshot evidence requires Recovery Required; TEST_PLAN C-64 implies reject/reacquire; runtime maps failed Acquire and failed Consume to REQUEST_UNRESOLVED without checking snapshot.status. Resolve this contradiction and distinguish INVALID, exhausted UNSTABLE and stale/invalid Consume.
+- CR-C2-02 [P2]: no direct SELL-mode C.2 runtime test; add SELL Bid Bounds + SELL-highest eligible Level case.
+- CR-C2-03 [P2]: historical WP-05A CR02-01 docs and testing.md still state canonical READY is rejected; annotate as superseded by C.2 SPEC §7.
+- CR-C2-04 [P3]: remove trailing whitespace in test_grid_normal_entry_runtime.mq5:972 and update IMPLEMENTATION_REPORT with latest PO test PASS and accurate Git staging state.
+- Trello Card #27 remains In Progress. Do not close until remediation, PO Compile/Test PASS and CTO re-review APPROVED.
 
-## Test
-- C-81 finalized to assert approved normal-fill slippage behavior.
-- Supplemental cases C-58..C-81 in TEST_PLAN.
-
-## Trello
-- Card #27 remains In Progress for implementation readiness; description and PO decision comment updated 2026-12-02.
-- Implementation remains NOT AUTHORIZED; separate explicit PO approval required.
-
-## Git
-- At start of review live status was clean despite Handoff claiming staged paths.
-- After documentation-only updates, docs and Serena memory are unstaged/new untracked; no staged paths. No source/test files changed. Last git diff --check and cached check passed.
-- No Commit/Push/Stage/Unstage or destructive Git commands.
+## Constraints
+- No Trade Requests in Unit Tests.
+- No Strategy Tester trading, Demo/Live, Commit/Push, destructive Git commands or WP-06D/E scope without separate authorization.
+- Preserve all staged/unstaged/untracked work. User runs MetaEditor/MT5 tests; CTO does not claim to have run them.

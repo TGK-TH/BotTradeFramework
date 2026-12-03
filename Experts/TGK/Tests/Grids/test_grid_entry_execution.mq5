@@ -331,11 +331,17 @@ void RunAnchorActivationPersistenceFailure()
   Tests.EndTest();
 }
 
-// Proves CR-02: an invalid activation is rejected before any Journal append,
-// so no durable record, Reducer state or Coordinator confirmation changes.
-void RunAnchorActivationRejectedWhenCanonicalReady()
+// Proves WP-06C.2 SPEC §7: a canonical Anchor that is already READY is an
+// already-durable activation, so the pending Coordinator activation is
+// confirmed without a second Journal append. Until C.2 this case failed closed;
+// C.2 requires it because the SPEC also allows the conservative in-memory
+// reverse transition READY -> WAIT_ACTIVATION, after which a new activation
+// direction crossing legitimately produces a pending activation while the
+// Reducer is still READY. The Adapter still rejects an Anchor that is neither
+// WAIT_ACTIVATION nor READY, and an Anchor with an existing Mapping.
+void RunAnchorActivationConfirmedWhenCanonicalReady()
 {
-  Tests.BeginTest("CR02-01 activation rejected when canonical state is already READY");
+  Tests.BeginTest("CR02-01 already canonical READY activation is confirmed without an append");
   CTGKGridEntryMappingReducer reducer;
   CTGKGridEntryExecutionAdapter adapter;
   CTGKGridEntryExecutionFakePort port;
@@ -347,7 +353,7 @@ void RunAnchorActivationRejectedWhenCanonicalReady()
                adapter.Initialize();
 
   // The Reducer already accepted READY while the Coordinator still reports a
-  // pending activation: this disagreement must fail closed.
+  // pending activation: this is the C.2 idempotent already-durable state.
   STGKGridMappingJournalRecord records[];
   ArrayResize(records, 1);
   records[0].sequence = reducer.LastSequence() + 1;
@@ -372,9 +378,9 @@ void RunAnchorActivationRejectedWhenCanonicalReady()
     coordinator,
     reducer,
     port);
-  Tests.AssertFalse("activation is rejected", recorded);
+  Tests.AssertTrue("the already durable activation is confirmed", recorded);
   Tests.AssertFalse(
-    "rejection is a state conflict, not a recovery lock",
+    "confirmation is not a recovery lock",
     adapter.IsRecoveryRequired());
   Tests.AssertEqualInt("journal append count unchanged", port.call_count, 0);
   Tests.AssertEqualInt(
@@ -396,8 +402,8 @@ void RunAnchorActivationRejectedWhenCanonicalReady()
     "still no Position Mapping",
     reducer.PositionCount(),
     0);
-  Tests.AssertTrue(
-    "activation remains pending for recovery",
+  Tests.AssertFalse(
+    "the pending activation is cleared by the confirmation",
     coordinator.HasPendingAnchorActivation());
   Tests.AssertEqualInt("no trade request was sent", port.send_count, 0);
   Tests.EndTest();
@@ -1275,7 +1281,7 @@ int OnInit()
   RunJournalReducerSequenceMismatch();
   RunAnchorActivationPersistence();
   RunAnchorActivationPersistenceFailure();
-  RunAnchorActivationRejectedWhenCanonicalReady();
+  RunAnchorActivationConfirmedWhenCanonicalReady();
   RunAnchorActivationRejectedWhenMappingExists();
   RunAnchorActivationValidControl();
   RunAnchorActivationDuplicateRejected();

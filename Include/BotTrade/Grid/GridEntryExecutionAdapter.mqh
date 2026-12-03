@@ -183,6 +183,10 @@ class CTGKGridEntryExecutionAdapter
 private:
   bool m_initialized;
   bool m_recovery_required;
+  // Failure-injection seam for the normal Level activation append. Production
+  // never enables it; it lets the Fail Closed guarantee be verified without an
+  // unwritable Journal.
+  bool m_fail_level_activation_append_for_test;
 
   void ResetOutcome(STGKGridEntryExecutionOutcome &outcome)
   {
@@ -285,6 +289,12 @@ public:
   {
     m_initialized = false;
     m_recovery_required = false;
+    m_fail_level_activation_append_for_test = false;
+  }
+
+  void SetLevelActivationAppendFailureForTest(bool enabled)
+  {
+    m_fail_level_activation_append_for_test = enabled;
   }
 
   bool Initialize()
@@ -471,10 +481,36 @@ public:
       TGK_GRID_LEVEL_READY;
     bool has_anchor_mapping = true;
     if(!reducer.TryGetAnchorState(canonical_anchor_state) ||
-       TGKGridNormalizeLevelState(canonical_anchor_state) !=
-         TGK_GRID_LEVEL_WAIT_ACTIVATION ||
        !reducer.TryGetPositionMapping(true, -1, has_anchor_mapping) ||
        has_anchor_mapping)
+      return false;
+
+    // WP-06C.2: a canonical Anchor that is already READY is an already durable
+    // activation, for example when an earlier process committed it. The
+    // pending Coordinator activation is then only confirmed, never appended a
+    // second time. An Anchor that is neither WAIT_ACTIVATION nor READY fails
+    // closed below.
+    if(TGKGridNormalizeLevelState(canonical_anchor_state) ==
+         TGK_GRID_LEVEL_READY)
+    {
+      if(TGKGridNormalizeLevelState(coordinator.GetAnchorState()) !=
+           TGK_GRID_LEVEL_READY)
+      {
+        m_recovery_required = true;
+        return false;
+      }
+
+      if(!coordinator.ConfirmAnchorActivation())
+      {
+        m_recovery_required = true;
+        return false;
+      }
+
+      return true;
+    }
+
+    if(TGKGridNormalizeLevelState(canonical_anchor_state) !=
+         TGK_GRID_LEVEL_WAIT_ACTIVATION)
       return false;
 
     long next_sequence = reducer.LastSequence() + 1;
@@ -498,6 +534,94 @@ public:
     }
 
     if(!coordinator.ConfirmAnchorActivation())
+    {
+      m_recovery_required = true;
+      return false;
+    }
+
+    return true;
+  }
+
+  // WP-06C.2: persist one normal Level activation through the existing
+  // LIFECYCLE_UPDATE / LEVEL_STATE record and the existing Reducer
+  // ApplyLevelState. The Engine changes WAIT_ACTIVATION -> READY in memory; the
+  // Resolver/Policy compare that Runtime state with the canonical Reducer, so
+  // the transition must be durable before a candidate can be approved. The
+  // Journal append/flush always precedes the in-memory publication, an already
+  // canonical READY Level is an idempotent no-op, and any invalid or
+  // conflicting precondition sends nothing.
+  bool RecordLevelActivation(
+    const string instance_id,
+    const string symbol,
+    long magic_number,
+    ENUM_TGK_GRID_MODE mode,
+    long config_epoch,
+    int level_index,
+    CTGKGridLevelRuntimeCoordinator &coordinator,
+    CTGKGridEntryMappingReducer &reducer,
+    ITGKGridEntryExecutionPort &port
+  )
+  {
+    if(!m_initialized ||
+       m_recovery_required ||
+       !IsToken(instance_id) ||
+       !IsToken(symbol) ||
+       magic_number <= 0 ||
+       config_epoch <= 0 ||
+       level_index < 0 ||
+       ModeToken(mode) == "" ||
+       !coordinator.MatchesGridContext(
+         symbol,
+         magic_number,
+         mode,
+         config_epoch) ||
+       !reducer.MatchesContext(
+         instance_id,
+         symbol,
+         magic_number,
+         mode,
+         config_epoch))
+      return false;
+
+    ENUM_TGK_GRID_LEVEL_STATE runtime_state = TGK_GRID_LEVEL_WAIT_ACTIVATION;
+    if(!coordinator.GetLevelState(level_index, runtime_state) ||
+       TGKGridNormalizeLevelState(runtime_state) != TGK_GRID_LEVEL_READY)
+      return false;
+
+    int canonical_state = reducer.LevelStateAt(level_index);
+    if(canonical_state == (int)TGK_GRID_LEVEL_READY)
+      return true;
+
+    if(canonical_state != (int)TGK_GRID_LEVEL_WAIT_ACTIVATION)
+      return false;
+
+    bool has_position_mapping = true;
+    if(!reducer.TryGetPositionMapping(false, level_index, has_position_mapping) ||
+       has_position_mapping)
+      return false;
+
+    long next_sequence = reducer.LastSequence() + 1;
+    long port_sequence = 0;
+    string payload = StringFormat(
+      "v1|LEVEL_STATE|%I64d|%d|READY",
+      config_epoch,
+      level_index);
+
+    if(next_sequence <= 0 ||
+       !port.NextSequence(port_sequence) ||
+       port_sequence != next_sequence)
+    {
+      m_recovery_required = true;
+      return false;
+    }
+
+    if(m_fail_level_activation_append_for_test ||
+       !AppendAndApply(
+         port,
+         reducer,
+         next_sequence,
+         TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
+         payload))
     {
       m_recovery_required = true;
       return false;
