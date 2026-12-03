@@ -12,13 +12,14 @@ Updated: 2026-12-03
 - Freebuff implementation completed; Product Owner reports all affected test files passed on 2026-12-03.
 - Freebuff implementation/report paths are staged and uncommitted. No Commit/Push performed.
 
-## CTO Formal Code Review — CHANGES_REQUESTED (2026-12-03)
-- Review report: `Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/CODE_REVIEW.md`.
-- CR-C2-01 [P1]: SPEC §10 says INVALID/UNSTABLE/stale snapshot evidence requires Recovery Required; TEST_PLAN C-64 implies reject/reacquire; runtime maps failed Acquire and failed Consume to REQUEST_UNRESOLVED without checking snapshot.status. Resolve this contradiction and distinguish INVALID, exhausted UNSTABLE and stale/invalid Consume.
-- CR-C2-02 [P2]: no direct SELL-mode C.2 runtime test; add SELL Bid Bounds + SELL-highest eligible Level case.
-- CR-C2-03 [P2]: historical WP-05A CR02-01 docs and testing.md still state canonical READY is rejected; annotate as superseded by C.2 SPEC §7.
-- CR-C2-04 [P3]: remove trailing whitespace in test_grid_normal_entry_runtime.mq5:972 and update IMPLEMENTATION_REPORT with latest PO test PASS and accurate Git staging state.
-- Trello Card #27 remains In Progress. Do not close until remediation, PO Compile/Test PASS and CTO re-review APPROVED.
+## CTO Formal Code Review — APPROVED (2026-12-03)
+- Final review: Docs/EAs/Grid/WorkPackages/WP-06/WP-06C/WP-06C.2/CODE_REVIEW.md.
+- CR-C2-01 [P1] CLOSED: INVALID/exhausted UNSTABLE Acquire and stale/invalid Consume now enter sticky Recovery Error; Request remains unresolved and no Mapping/ACTIVE is published. C-64 reconciled with SPEC §10 and split into three explicit tests.
+- CR-C2-02 [P2] CLOSED: direct SELL runtime tests cover SELL-highest selection, Bid-side Bounds and outside-Bounds no-Request.
+- CR-C2-03 [P2] CLOSED: dated WP-05A historical addenda and testing.md supersession note preserve old decision while declaring C.2 SPEC §7 current authority.
+- CR-C2-04 [P3] CLOSED: trailing whitespace in test_grid_normal_entry_runtime.mq5 removed; Implementation Report updated with PO test result and accurate staging state. The prior index's only diff-check warning was the CTO-authored review document; final working copy removes its Markdown hard-break spaces.
+- Product Owner reports all affected tests PASS; CTO did not independently run MetaEditor/MT5.
+- Trello Card #27 and parent #21 moved to Done.
 
 ## Constraints
 - No Trade Requests in Unit Tests.
