@@ -1,7 +1,7 @@
 # WP-06 — Design Decisions / Open Questions
 
 อัปเดต: 2026-12-03
-สถานะ: WP-06A/B/C DONE with CTO Formal Code Reviews APPROVED. D-06-08..D-06-10 approved; D-06-11 TP retry policy and D-06-12 Reset Close retry policy approved by Product Owner on 2026-12-03. WP-06D design decisions are approved for planning; WP-06D implementation NOT authorized. WP-06E implementation NOT authorized.
+สถานะ: WP-06A/B/C DONE with CTO Formal Code Reviews APPROVED. D-06-08..D-06-10 approved; D-06-11 TP retry policy and D-06-12 Reset Close retry policy approved by Product Owner on 2026-12-03. WP-06D design decisions approved; Product Owner authorized WP-06D implementation on 2026-12-03 after reporting fresh no-trade Grid Regression PASS. Await selection of one Implementer (Codex, Freebuff, Claude Code, Antigravity). WP-06E implementation NOT authorized.
 
 ## Confirmed Product Constraints
 - Goal: operational functional Grid V1 in MT5 Strategy Tester before Demo.

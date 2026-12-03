@@ -1,7 +1,7 @@
 # WP-06 — Production EA Integration Architecture
 
-สถานะ: WP-06A/B DONE; WP-06B CTO Formal Code Review APPROVED (CR-01..CR-06; PO-reported Grid tests PASS; 11 affected programs compile 0 errors/0 warnings). WP-06C.1 implementation authorized 2026-12-01; WP-06C.2 and WP-06D/E unauthorized.
-อัปเดต: 2026-12-01
+สถานะ: WP-06A/B/C.1/C.2 DONE; CTO Formal Code Reviews APPROVED through WP-06C.2 (2026-12-03). WP-06D implementation authorized by Product Owner on 2026-12-03 after reported fresh no-trade Grid Regression PASS; await user selection of Implementer (Codex, Freebuff, Claude Code, Antigravity). WP-06E remains unauthorized.
+อัปเดต: 2026-12-03
 
 ## 1. Runtime Composition
 ```text

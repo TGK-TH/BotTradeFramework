@@ -1,6 +1,6 @@
 # WP-06D — Position Management, TP & Configuration Reset
 
-สถานะ: CTO Design — D-06-01 TP contract, D-06-11 TP retry policy and D-06-12 Reset Close retry policy approved by Product Owner; implementation NOT authorized
+สถานะ: Design/Planning complete; D-06-01, D-06-11 และ D-06-12 approved by Product Owner; implementation authorized 2026-12-03 after user-reported fresh no-trade Grid Regression PASS; waiting for Product Owner to select Implementer before starting Card #22
 
 ## Objective
 Integrate safe broker-side TP management, Position lifecycle handling, and Mode/GridStep reset orchestration. Existing owned Positions must remain managed even when new entries are blocked.

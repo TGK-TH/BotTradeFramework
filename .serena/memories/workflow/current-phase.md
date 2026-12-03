@@ -34,5 +34,6 @@ Updated: 2026-12-02
 - Sixteen implementation/documentation paths remain staged and uncommitted. CTO's final CODE_REVIEW.md working-copy update is unstaged; user may stage it before any desired commit. No Commit/Push or Stage/Unstage was performed by CTO.
 
 ## WP-06D / WP-06E
-- Not authorized. WP-06D TP/reset retry defaults still require PO decision; WP-06E Strategy Tester trade execution requires separate authorization.
+- WP-06D: Product Owner reported fresh no-trade Grid Regression PASS and explicitly authorized implementation on 2026-12-03. D-06-01, D-06-11 and D-06-12 are approved. Workflow documents now list Codex, Freebuff, Claude Code and Antigravity as equal user-selected Implementer options; await the Product Owner's Implementer selection before starting Card #22.
+- WP-06E Strategy Tester trade execution remains unauthorized and requires separate explicit Product Owner approval.
 - Multi-Position Architecture #16 remains Product Backlog until after Tester validation and before Demo.

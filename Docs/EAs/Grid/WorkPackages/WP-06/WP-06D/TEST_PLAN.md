@@ -1,6 +1,6 @@
 # WP-06D — Test Plan
 
-สถานะ: CTO Design — TP retry policy D-06-11 and Reset Close retry policy D-06-12 approved; implementation NOT authorized
+สถานะ: Design/Planning complete; D-06-11 และ D-06-12 approved; Product Owner authorized implementation 2026-12-03 and reported fresh no-trade Grid Regression PASS; waiting for Implementer selection
 
 ## Preconditions
 - WP-06A/B/C and WP-05A/B/C contracts available.
