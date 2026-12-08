@@ -1,46 +1,51 @@
-# WP-06E — Strategy Tester End-to-End Readiness
+# WP-06E — Strategy Tester: BUY Entry & TP
 
-สถานะ: CTO Design — finalized acceptance boundary; implementation NOT authorized
+สถานะ: DESIGN FINALIZED — implementation และการส่ง simulated Trade Requests ยังไม่ได้รับอนุญาต
 
 ## Objective
-Prove the integrated Production Grid V1 EA runs the agreed functional Grid V1 lifecycle in MT5 Strategy Tester under a documented Hedging configuration and emits reproducible trade-level evidence. This is functional readiness, not profitability or Demo readiness.
+ตรวจสอบ BUY Initial Entry → actual-fill Anchor → broker-side TP → TP close ให้ทำงานครบใน MT5 Strategy Tester และแก้ปัญหาที่พบหลัง TP ปิด Position ก่อนเพิ่มขอบเขตไป SELL หรือ Re-entry
+
+## Known Defect to Resolve
+ในการทดสอบ XAUUSD M5 (2026-12-07 00:00 ถึง 2026-12-08 00:00, real ticks, execution delay 100 ms, BUY mode, Bounds 3730–3830, GridStep 5, FixedLot 0.01):
+- BUY Initial Entry เปิดที่ 3786.54 และ Bootstrap สำเร็จ
+- TP ถูกตั้งที่ 3791.54 และ Position ปิดที่ 3791.77
+- หลัง TP close ระบบรายงาน `POSITION_PROTECTION_ERROR` และ `Deal correlation RECOVERY ERROR` (attempts=0); Entry Gate ปิดและไม่มี Entry ใหม่
+- มีสมมติฐานว่า Closing Deal ถูกส่งเข้า Entry Deal Correlator เสมือนเป็น Opening Deal เพราะ `OnTradeTransaction()` enqueue ทุก `TRADE_TRANSACTION_DEAL_ADD`; ต้องพิสูจน์จาก Source/Tester evidence ก่อนแก้
+- สาเหตุของ `POSITION_PROTECTION_ERROR` ยังต้องตรวจแยก ไม่ถือว่าสมมติฐานข้างต้นอธิบายได้ครบ
 
 ## Scope
-- Compile and run the Production Grid V1 EA in Strategy Tester.
-- Fix and record supported account mode, Symbol contract, timeframe, date range, tick model, execution/filling mode, spread/commission/swap/deposit/leverage and all Inputs.
-- Capture Request/Order/Deal/Position/Level lifecycle telemetry and compare it with durable Reducer/Coordinator state.
-- Verify BUY and SELL initial entry, actual Anchor, one normal Grid entry, Bounds behavior, TP/close/re-entry, Mode/Step reset, foreign-position isolation and fail-closed behavior.
-- Verify one Entry Request : one Position Identifier for the exact selected Tester configuration. Multiple Identifiers => stop scenario, preserve evidence, Recovery Error; do not continue or auto-adopt.
-- Produce a reproducibility package and explicit limitations versus broker Demo.
-
-## Explicit Test Boundary
-- WP-06E verifies integrated happy paths and critical safety boundaries, not every unit-level permutation already covered by WP-06A/B/C/D.
-- Partial Deal aggregation, duplicate/conflicting events, queue overflow, corrupt persistence and retry edge cases are primarily fake-port/no-trade tests in child WPs. Only run a Tester scenario for them when naturally reproducible and separately authorized.
-- D-06-02 R-03 proves one observed BUY/single-Deal path and same-run recovery only. It does not prove SELL, partial fills, true restart or crash durability.
-- True EA/Terminal process restart is not a WP-06E claim. D-06-06 is a separate optional research/validation card; Strategy Tester same-run recovery or EA reinitialization must never be labelled True Restart.
-- No parameter optimization or profitability claim.
+1. ตรวจ BUY Initial Entry ภายใน Bounds และยืนยัน exact Request → Order → Deal → Position correlation
+2. ยืนยัน actual fill เป็น Anchor และ Mapping/ACTIVE เกิดหลัง durable evidence + stable Position confirmation เท่านั้น
+3. ยืนยัน TP = actual BUY fill + 1 × entry-time GridStep และตรวจ TP จาก Position จริง
+4. ตรวจ TP close โดยไม่ใช้ Closing Deal reason
+5. วิเคราะห์และแก้ defect หลัง TP close ที่ระบุข้างต้น โดยไม่ทำให้ Closing Deal ถูกตีความเป็น Entry Deal และไม่ทำให้ Position protection worker รายงาน error เมื่อไม่มี Position ที่ยังต้องป้องกัน
+6. ทดสอบซ้ำจน TP close เสร็จสมบูรณ์ ระบบไม่เข้า Recovery Error โดยไม่มีเหตุ และ Entry Gate กลับมาทำงานได้ตามกฎเดิม
+7. เก็บหลักฐานที่ทำซ้ำได้สำหรับ configuration ที่ระบุ
 
 ## Out of Scope
-- Multi-Position Architecture implementation
-- Broker Demo/Live testing
-- True Terminal Restart/power-loss proof
-- Unapproved trade scenarios
+- SELL Entry / TP (WP-06F)
+- Normal Grid Re-entry (WP-06G)
+- GridStep / Mode Reset (WP-06H)
+- Multi-Position-per-Request support
+- True EA/Terminal restart proof
+- Demo/Live, profitability optimization, parameter optimization
 
 ## Dependencies
-- WP-06A/B/C/D implementation, user verification and CTO review accepted
-- Fresh full no-trade Grid Regression PASS
+- WP-06A/B/C/D complete and CTO-reviewed
+- Fresh full no-trade Grid Regression PASS before implementation
 - Production EA compile PASS
-- Product Owner separately approves exact Tester profile, account mode, Symbol, dates, model, Inputs and simulated trade scenarios
-- Dedicated isolated Tester profile; no real account
+- Product Owner approves implementation and exact Strategy Tester profile/scenario separately
 
 ## Acceptance Criteria
-- Production EA compiles with 0 errors / 0 warnings.
-- All mandatory scenarios in TEST_PLAN pass, or an explicitly accepted limitation is recorded with evidence.
-- Actual Request/Order/Deal/Position/Level records agree with durable Reducer/Coordinator state.
-- No duplicate request, premature ACTIVE, foreign-position mutation, silent orphan adoption or unsafe continuation after conflicting evidence.
-- One Request : one Position Identifier is observed for the declared supported configuration; otherwise current contract is not accepted and architecture review is required.
-- Reproducibility package contains source revision, MT5 build, Tester configuration, Inputs, reports, logs and evidence exports.
-- Product Owner accepts functional readiness; CTO formal review APPROVED.
+- BUY Initial Entry inside Bounds succeeds and uses exact durable Request/Order/Deal/Position evidence
+- Actual fill is the Anchor; Mapping/ACTIVE is not published prematurely
+- Broker-side TP equals actual fill + entry-time GridStep and is verified by fresh Position selection
+- TP close is recognized as a close event, not an Entry Deal
+- No false `POSITION_PROTECTION_ERROR` or `Deal correlation RECOVERY ERROR` after a normal TP close
+- No duplicate Entry Request, guessed mapping, foreign Position mutation, or unsafe continuation
+- Evidence package records source revision, MT5 build, Symbol, timeframe/date range, tick model, execution delay, Hedging/filling mode, all Inputs, Tester report and Experts log
+- Product Owner accepts the run and CTO review is APPROVED
 
-## Completion Meaning
-WP-06E completion authorizes handoff to the separate Strategy Tester Validation/data-collection milestone only. It does not authorize Demo/Live trading, claim profitability, or close D-06-06.
+## Safety
+- This specification does not authorize trade execution. Strategy Tester simulated Trade Requests require separate explicit Product Owner approval.
+- No Demo/Live requests, no commit/push without explicit approval.

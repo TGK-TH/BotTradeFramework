@@ -1,6 +1,8 @@
-# WP-06D — Strategy Tester คู่มือทดสอบ
+# WP-06D — Strategy Tester คู่มือทดสอบ (เอกสารเดิม)
 
-สถานะ: **คู่มือสำหรับ Product Owner — ยังไม่ได้อนุมัติให้เริ่มส่ง Trade Requests ใน Strategy Tester**  
+สถานะ: **SUPERSEDED 2026-12-08.** WP-06D ปิดแล้วโดยไม่รวม Strategy Tester. ให้ใช้ `../WP-06E/TEST_PLAN.md` สำหรับ BUY Entry & TP; SELL, Re-entry และ Reset จะมี WP แยกตามลำดับ. เนื้อหาด้านล่างเป็นแนวทางเดิม ไม่ใช่เกณฑ์ปิด WP-06D และไม่ใช่การอนุมัติให้ส่ง Trade Requests.
+
+สถานะ: **คู่มือสำหรับ Product Owner — ยังไม่ได้อนุมัติให้เริ่มส่ง Trade Requests ใน Strategy Tester**
 ขอบเขต: ทดสอบ EA `TGK_GridV1` ใน MT5 Strategy Tester เท่านั้น ไม่ใช่บัญชี Demo/Live
 
 ## 1. ก่อนเริ่ม

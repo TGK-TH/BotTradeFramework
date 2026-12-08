@@ -1033,6 +1033,7 @@ Product Owner รัน no-trade tests ทุกไฟล์บน source/test �
 
 - CTO Formal Code Review: **APPROVED**
 - Product Owner No-Trade Test verification: **PASS (ผู้ใช้รายงาน, 2026-12-08)**
-- WP-06D: **ยังไม่ปิด** จนกว่า Strategy Tester acceptance ที่ระบุใน Trello card จะได้รับการอนุมัติและผ่าน
-- WP-06E: ยังไม่ได้รับอนุญาตให้ส่ง Trade Requests; ต้องรอ Product Owner อนุมัติอย่างชัดเจน
+- WP-06D: **CLOSED (2026-12-08)** ตาม Product Owner decision: acceptance ของ WP-06D จำกัดที่ implementation + no-trade verification + CTO Formal Code Review. Strategy Tester scenarios ถูกแยกเป็น WP ย่อยและไม่ใช่เกณฑ์ปิด WP-06D.
+- ปัญหา BUY ที่พบใน Strategy Tester (หลัง TP ปิด Position แล้วเกิด `POSITION_PROTECTION_ERROR` และ `Deal correlation RECOVERY ERROR`; Entry Gate ปิดและไม่มีรายการใหม่) ยังเป็น defect ที่เปิดอยู่ ย้ายไป WP-06E เพื่อวิเคราะห์/แก้/ทดสอบ ไม่ได้ยอมรับเป็น PASS.
+- WP-06E trade execution ยังไม่ได้รับอนุญาต; ต้องรอ Product Owner อนุมัติอย่างชัดเจนก่อนส่ง simulated Trade Requests.
 - Git: staged เดิม 49 paths ยังคงอยู่; หลังอัปเดตเอกสารมี unstaged changes เพิ่ม 8 paths (เอกสาร/Serena memory) และไม่มี untracked; ไม่มี stage/unstage/commit/push จาก CTO

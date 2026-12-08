@@ -1,8 +1,6 @@
 # WP-06D — Test Plan
 
-สถานะ: Product Owner ยืนยัน No-Trade Tests ทุกไฟล์ผ่านหมด (2026-12-08) หลัง remediation R1/R2 และการแก้ durable TP/Reset error state. CTO Formal Code Review รอบ 7 APPROVED สำหรับ Source Code และ No-Trade Test implementation (ดู IMPLEMENTATION_REPORT.md §17). WP-06D ยังไม่ปิด: Strategy Tester acceptance เป็นขั้นแยกและต้องได้รับ Product Owner approval ก่อนส่ง Trade Requests; WP-06E ยังไม่ได้รับอนุญาต
-
-คู่มือ Strategy Tester แบบทีละขั้น: `Docs/EAs/Grid/WorkPackages/WP-06/WP-06D/STRATEGY_TESTER_GUIDE.md` (คู่มือยังไม่ใช่การอนุมัติให้เริ่มส่ง Trade Requests)
+สถานะ: COMPLETE (2026-12-08) — Product Owner ยืนยัน No-Trade Tests ทุกไฟล์ผ่าน และ CTO Formal Code Review รอบ 7 APPROVED สำหรับ Source Code และ No-Trade Test implementation. Strategy Tester trade scenarios ถูกแยกออกเป็น WP-06E และไม่ใช่เงื่อนไขปิด WP-06D
 
 ## Preconditions
 - WP-06A/B/C and WP-05A/B/C contracts available.
@@ -54,12 +52,8 @@
 | MT-9 | Valid ANCHOR_BOOTSTRAP after Mode Reset | Mirror is refreshed from anchored Canonical; read-back verifies Anchor and all config/identity fields before New Entry Gate opens |
 | MT-10 | Anchor Mirror refresh write/read-back failure | New Position entries remain blocked and retry is serialized; after geometry hydration + WP-05C reconciliation, existing Position TP/protection and close management continue; no new Entry Request |
 
-### Strategy Tester Scenarios (separate authorization)
-- Confirm actual broker-side TP for BUY and SELL Anchor/normal Positions.
-- Confirm TP close + retouch-before-reentry for both directions.
-- Confirm Mode and GridStep reset order and flat proof.
-- Confirm TP modify failure handling only if Tester can deterministically induce it; otherwise retain as fake-port test and document untested broker failure path.
-- All Tester scenarios require explicit Product Owner approval before sending simulated requests.
+### Strategy Tester — Deferred to WP-06E
+BUY Entry & TP trade execution, including analysis of the observed post-TP close failure, is handled by WP-06E and is not a WP-06D closure criterion. All simulated Trade Requests still require separate explicit Product Owner approval.
 
 ## Regression
 - Position Reconciliation / Mapping Reducer / Snapshot Storage

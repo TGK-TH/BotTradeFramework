@@ -1,19 +1,22 @@
 # WP-06 — Grid V1 Production EA / Strategy Tester Integration
 
 อัปเดต: 2026-12-08
-สถานะ: WP-06A/B/C DONE และ CTO Formal Code Review APPROVED. WP-06D implementation + no-trade tests ผ่าน; CTO Formal Code Review รอบ 7 APPROVED (2026-12-08). WP-06D ยังไม่ปิดจนกว่าจะผ่าน Strategy Tester acceptance ซึ่งต้องได้รับ Product Owner approval แยก; WP-06E ยังไม่ได้รับอนุญาต
+สถานะ: WP-06A/B/C/D DONE และ CTO Formal Code Review APPROVED. WP-06D ปิดเมื่อ 2026-12-08 หลัง No-Trade Tests ผ่านและ CTO Formal Code Review รอบ 7 APPROVED. Strategy Tester แบ่งเป็น WP ย่อยตามสถานการณ์ โดย WP-06E เริ่มจาก BUY Entry & TP; ยังต้องได้รับ Product Owner approval ก่อนส่ง simulated Trade Requests.
 
 WP-06B documents: [IMPLEMENTATION_REPORT.md](WP-06B/IMPLEMENTATION_REPORT.md) · [CODE_REVIEW.md](WP-06B/CODE_REVIEW.md). Result: Product Owner-reported final Grid Regression PASS; CTO Formal Code Review APPROVED (2026-12-01). WP-06B complete. WP-06C.1 documents: [SPEC.md](WP-06C/WP-06C.1/SPEC.md) · [TEST_PLAN.md](WP-06C/WP-06C.1/TEST_PLAN.md) · [IMPLEMENTATION_REPORT.md](WP-06C/WP-06C.1/IMPLEMENTATION_REPORT.md) · [CODE_REVIEW.md](WP-06C/WP-06C.1/CODE_REVIEW.md). Result: Product Owner-reported post-remediation full no-trade Grid Regression PASS; 28 affected programs compile 0 errors/0 warnings; CTO Formal Code Review APPROVED (2026-12-02). WP-06C.1 complete. WP-06C.2 documents: [SPEC](WP-06C/WP-06C.2/SPEC.md) · [TEST_PLAN](WP-06C/WP-06C.2/TEST_PLAN.md) · [IMPLEMENTATION_REPORT](WP-06C/WP-06C.2/IMPLEMENTATION_REPORT.md) · [CODE_REVIEW](WP-06C/WP-06C.2/CODE_REVIEW.md). Result: Product Owner-reported affected tests PASS; CTO Formal Code Review APPROVED (2026-12-03). WP-06C.2 complete. See [C.2 SPEC](WP-06C/WP-06C.2/SPEC.md), [TEST_PLAN](WP-06C/WP-06C.2/TEST_PLAN.md) and [CTO DESIGN REVIEW](WP-06C/WP-06C.2/DESIGN_REVIEW.md).
 
 ## เป้าหมาย
-เชื่อม Grid components ที่ผ่าน Unit/Component Tests ให้เป็น Production Grid V1 EA และพิสูจน์ functional lifecycle ใน MT5 Strategy Tester ภายใต้ Hedging configuration ที่ระบุชัดเจน
+เชื่อม Grid components ที่ผ่าน Unit/Component Tests ให้เป็น Production Grid V1 EA โดยแยกการทดสอบ Strategy Tester เป็นงานย่อยตามสถานการณ์ ภายใต้ Hedging configuration ที่ระบุชัดเจน
 
 ## Dependency / Implementation Order
 1. WP-06A — Production EA Bootstrap & Recovery Gate
 2. WP-06B — Trade Event Intake & Entry Deal Correlation
 3. WP-06C — Initial Anchor & Grid Entry Runtime
 4. WP-06D — Position Management, TP & Configuration Reset
-5. WP-06E — Strategy Tester End-to-End Readiness
+5. WP-06E — Strategy Tester: BUY Entry & TP (first narrow Tester slice)
+6. WP-06F — Strategy Tester: SELL Entry & TP
+7. WP-06G — Strategy Tester: Re-entry
+8. WP-06H — Strategy Tester: Reset (GridStep / Mode)
 
 Design/Planning ทำคู่ขนานได้ แต่ Implementation, User Verification และ CTO Review ทำทีละ WP ตามลำดับ dependency เท่านั้น
 
@@ -23,7 +26,7 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 - WP-06B: bounded event intake, exact persisted Order→Deal correlation, versioned/idempotent Deal Association, partial Deals for one Position Identifier, bounded History fallback. No mapping in callback, close-reason classification or multi-Identifier support.
 - WP-06C: typed Initial Entry Intent, atomic Initial Bootstrap, actual fill-derived Anchor, normal Candidate→Resolver→Policy→Adapter runtime, one unresolved Request at a time.
 - WP-06D: broker-side per-Position TP, protection retry/error, reason-free close/retouch behavior, safe close/reconcile/reset sequencing. CTO defaults are max 3 TP/reset-close attempts (one per serialized cycle), persisted in Lifecycle orchestration metadata; PO must accept/revise these limits before WP-06D implementation.
-- WP-06E: focused integrated Strategy Tester scenarios and reproducibility package. No profitability, optimization, Demo/Live or True Restart claim.
+- WP-06E: BUY initial Entry → actual-fill Anchor → verified TP → TP-close handling. Resolve the observed post-TP correlation/protection failure and produce reproducible evidence. SELL and other Tester scenarios are separate future WPs.
 
 ## Current Source Findings
 - Reusable components exist for Identity, Lifecycle, Runtime Orchestration, Level Engine/Coordinator, Entry Policy/Resolver/Adapter/Pipeline, Mapping Reducer/Snapshot Storage, Runtime Restoration and Open Positions Reconciliation.
@@ -73,11 +76,11 @@ Design/Planning ทำคู่ขนานได้ แต่ Implementation, U
 - Multi-Position-per-Request architecture remains deferred until after Strategy Tester validation and before broker Demo: [Trello #16](https://trello.com/c/Q9l3YpRF/16-arch-support-multiple-positions-per-grid-level-entry-request).
 
 ## Safety / Workflow
-- WP-06A is Done: Freebuff implementation, Product Owner-reported Compile/Runtime PASS (including A-27 and full no-trade Grid Regression), and CTO Formal Code Review APPROVED. WP-06B is now Done: Product Owner reports all Grid tests PASS on the final CR-06 source; CR-01..CR-06 accepted; 11 affected programs compile with 0 errors/0 warnings; CTO Formal Code Review APPROVED (2026-12-01). WP-06C.1 is DONE. WP-06C.2 is the active Design/Planning review card only; its implementation and WP-06D/E remain unauthorized and require separate approval at each WP boundary.
+- WP-06A/B/C/D are complete and CTO-reviewed. WP-06D closed 2026-12-08 after Product Owner-reported no-trade PASS and CTO Formal Code Review round 7 APPROVED. WP-06E is the next narrow BUY Entry & TP Tester slice; implementation and simulated requests require separate Product Owner approval.
 - Before each implementation: fresh no-trade Grid Regression PASS + explicit Product Owner authorization + user-selected Implementer.
 - Unit Tests never send Trade Requests. Strategy Tester trading scenarios require separate explicit Product Owner approval.
 - No Demo/Live requests, no commit/push without explicit approval.
 - User runs MetaEditor/MT5 Compile and Runtime; never claim PASS without user evidence.
 
 ## Completion Rule
-WP-06E completes functional Strategy Tester readiness and hands off to a separate validation/data-collection milestone. It does not establish profitability, Demo readiness or True Terminal Restart resilience.
+WP-06D closes the production TP/Position/reset implementation after no-trade verification and CTO review. WP-06E and later small Tester WPs validate individual trade scenarios; none establishes profitability, Demo readiness or True Terminal Restart resilience.

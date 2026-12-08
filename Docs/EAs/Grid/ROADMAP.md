@@ -206,19 +206,22 @@ Product Owner has explicitly reprioritized Grid V1: make the current Grid operat
 
 ### 7.1 Current Milestone — WP-06 Production EA / Strategy Tester Integration
 
-WP-06A/B/C are complete and CTO-approved. WP-06D implementation and no-trade tests are complete; CTO Formal Code Review APPROVED 2026-12-08 after Product Owner reported all no-trade test files PASS. WP-06D remains open pending the separately authorized Strategy Tester acceptance; WP-06E trade execution is not authorized yet. Gap 7 (automatic reset trigger from Step/Bounds-only input changes) is deferred as separate future work, not a WP-06D acceptance criterion. See WP-06D IMPLEMENTATION_REPORT.md §17. D-06-10 requires Automatic Mapping first and a future Manual Mapping resolver seam for provably owned orphan Positions, using shared validation and canonical durable Mapping; UI is deferred. WP-06A owns the D-06-04 canonical Fixed Lot schema amendment/migration; WP-06C uses its validation/normalization contract, captures Fixed Lot in the pre-config Initial Intent under D-06-08, and promotes it only through D-06-03 atomic Bootstrap. See [WP-06 README](WorkPackages/WP-06/README.md), [Architecture](WorkPackages/WP-06/ARCHITECTURE.md), and [Design Decisions](WorkPackages/WP-06/WP-06_DECISIONS.md).
+WP-06A/B/C are complete and CTO-approved. WP-06D is DONE (2026-12-08): Product Owner reported all no-trade test files PASS and CTO Formal Code Review round 7 APPROVED. Strategy Tester validation is split into small scenario-specific WPs; WP-06E is limited to BUY Entry & TP and remains unauthorized until separate Product Owner approval. Gap 7 (automatic reset trigger from Step/Bounds-only input changes) is deferred as separate future work, not a WP-06D acceptance criterion. See WP-06D IMPLEMENTATION_REPORT.md §17. D-06-10 requires Automatic Mapping first and a future Manual Mapping resolver seam for provably owned orphan Positions, using shared validation and canonical durable Mapping; UI is deferred. WP-06A owns the D-06-04 canonical Fixed Lot schema amendment/migration; WP-06C uses its validation/normalization contract, captures Fixed Lot in the pre-config Initial Intent under D-06-08, and promotes it only through D-06-03 atomic Bootstrap. See [WP-06 README](WorkPackages/WP-06/README.md), [Architecture](WorkPackages/WP-06/ARCHITECTURE.md), and [Design Decisions](WorkPackages/WP-06/WP-06_DECISIONS.md).
 
 | WP | Work Package | Current Planning State | Outcome |
 |---|---|---|---|
 | WP-06A | Production EA Bootstrap & Recovery Gate | DONE (PO-reported Compile/Runtime PASS; CTO Review APPROVED, 2026-11-30) | Production EA shell, canonical-first restore, D-06-04 Fixed Lot schema/migration, Lifecycle mirror validation and WP-05C gate |
 | WP-06B | Trade Event Intake & Entry Deal Correlation | DONE (CR-01..CR-06 accepted; Product Owner-reported Grid Regression PASS; CTO Formal Code Review APPROVED 2026-12-01) | Bounded callback intake, exact Order→Deal correlation, durable idempotent evidence and History fallback |
 | WP-06C | Initial Anchor & Grid Entry Runtime | DONE (C.1 CTO Review APPROVED 2026-12-02; C.2 CTO Review APPROVED 2026-12-03) | Typed Initial Intent and atomic Bootstrap from actual fill; Normal Entry Runtime, exact Position Mapping, post-Mapping WP-05C reconciliation and SELL/BUY candidate runtime complete |
-| WP-06D | Position Management, TP & Configuration Reset | CTO Code Review APPROVED (2026-12-08); PO no-trade tests PASS; Strategy Tester acceptance pending | Per-Position TP protection, durable TP/reset error handling, safe Mode/Step reset, POST_RESET Anchor bootstrap and Lifecycle Mirror repair |
-| WP-06E | Strategy Tester End-to-End Readiness | Design Finalized | Focused Hedging Tester matrix and reproducibility evidence |
+| WP-06D | Position Management, TP & Configuration Reset | DONE (2026-12-08) — PO no-trade tests PASS; CTO Review APPROVED | Per-Position TP protection, durable TP/reset error handling, safe Mode/Step reset, POST_RESET Anchor bootstrap and Lifecycle Mirror repair |
+| WP-06E | Strategy Tester: BUY Entry & TP | Design Finalized; implementation not authorized | Resolve observed post-TP correlation/protection failure; verify BUY entry, Anchor, TP and close handling |
+| WP-06F | Strategy Tester: SELL Entry & TP | Planned; design/authorization pending | Verify SELL initial entry, actual-fill Anchor, TP and close handling |
+| WP-06G | Strategy Tester: Re-entry | Planned; design/authorization pending | Verify retouch/cross rules and safe re-entry after close |
+| WP-06H | Strategy Tester: Reset | Planned; design/authorization pending | Verify GridStep reset and Mode reset with stable flat proof |
 
 ### 7.2 Strategy Tester / Demo Separation
 
-1. Strategy Tester Readiness (WP-06A through WP-06E).
+1. Strategy Tester Readiness (WP-06A through WP-06D no-trade integration; WP-06E onward is split into small, scenario-specific Tester work packages).
 2. Strategy Tester Validation and reproducible trade-data collection.
 3. Multi-Position Architecture for one Entry Request / Grid Level to multiple Position Identifiers.
 4. Demo Readiness & Demo Validation.
@@ -232,7 +235,7 @@ WP-05D full Production Event Integration is deferred for Demo readiness. WP-06B 
 - D-06-01 TP, D-06-03 atomic Initial Bootstrap and D-06-04 canonical configuration authority are Product Owner-approved design contracts; see WP-06_DECISIONS.md.
 - D-06-02 Minimal Strategy Tester Probe is CLOSED from R-03. It proves one observed BUY/single-Deal path and same-run recovery only; it does not prove SELL, partial fills, True Restart or crash durability.
 - WP-06B design selects short OnTradeTransaction enqueue plus serialized exact Order→Deal correlation and bounded exact-order History fallback.
-- WP-06E must verify the exact Hedging Tester configuration, actual filling mode and one Request : one Position Identifier contract. Multiple Identifiers fail closed.
+- WP-06E first verifies the BUY initial-entry and TP-close lifecycle, including exact Hedging Tester configuration and one Request : one Position Identifier. SELL and each later scenario require separate narrowly scoped WPs. Multiple Identifiers fail closed.
 - D-06-06 genuine EA/Terminal restart proof is deferred separate research and is not a WP-06 implementation or WP-06E acceptance prerequisite. Same-run recovery/reinitialization is not True Restart.
 
 No Production implementation, Strategy Tester Trade Request, Demo/Live execution, or commit/push is authorized by this roadmap addendum.

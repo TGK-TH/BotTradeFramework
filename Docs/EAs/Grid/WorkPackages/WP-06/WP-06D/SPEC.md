@@ -1,6 +1,8 @@
-# WP-06D — Position Management, TP & Configuration Reset
+ # WP-06D — Position Management, TP & Configuration Reset
 
-สถานะ: TP contract และ D-06-01 / D-06-11 / D-06-12 ได้รับอนุมัติ; WP-06D implementation authorized และ Freebuff เป็นผู้ดำเนินการ. Product Owner อนุมัติ Mode Reset Technical Contract และ Feasibility Follow-up decisions เมื่อ 2026-12-04 (Gate B complete) และ CTO ปิด Gate C เมื่อ 2026-12-04. Freebuff implement canonical Mode Reset records, Lifecycle Mirror Schema 2, Bootstrap statuses และ close/commit orchestration แล้ว (compile 0 errors 0 warnings) และ implement **POST_RESET Initial Entry runtime และ post-ANCHOR_BOOTSTRAP New Entry Gate** เพิ่มในรอบ remediation ของ CTO review รอบแรกแล้ว — ดู `IMPLEMENTATION_REPORT.md` §10. Product Owner รัน no-trade test ครบทุกไฟล์หลัง remediation รอบแรกแล้วเมื่อ 2026-12-06 และรายงานว่าผ่านทั้งหมด (ดู `IMPLEMENTATION_REPORT.md` §10.10). CTO Code Review รอบสอง (2026-12-06) ขอแก้การผูก gate ของ POST_RESET Initial Entry — แยกสิทธิ์แล้ว (`GridRuntimeGates.mqh`) พร้อม test ระดับ EA; Product Owner รัน no-trade tests ครบทุกไฟล์ของรอบนี้แล้ว (2026-12-06) และรายงานว่าผ่านหมด — formal review รอบถัดไปยังไม่เริ่ม (ดู `IMPLEMENTATION_REPORT.md` §11). รายละเอียดและข้อกำหนดล่าสุดอยู่ใน `MODE_RESET_CTO_ARCHITECTURE.md`
+สถานะ: COMPLETE (2026-12-08) — implementation, Product Owner no-trade verification and CTO Formal Code Review round 7 APPROVED. Strategy Tester scenarios are separate work packages and are not WP-06D closure criteria.
+
+สถานะ: **COMPLETE (2026-12-08).** Product Owner ยืนยัน no-trade tests ทุกไฟล์ผ่าน และ CTO Formal Code Review รอบ 7 APPROVED สำหรับ Source Code และ No-Trade Test implementation. Compile ล่าสุด 0 errors / 0 warnings. Strategy Tester scenarios ไม่ใช่เกณฑ์ปิด WP-06D; BUY Entry & TP และปัญหาหลัง TP ที่พบถูกย้ายไป WP-06E โดยยังไม่ถือว่าแก้ไขหรือผ่านแล้ว. ข้อจำกัดที่ยอมรับและหลักฐานอยู่ใน `IMPLEMENTATION_REPORT.md` §17. รายละเอียด Mode Reset อยู่ใน `MODE_RESET_CTO_ARCHITECTURE.md`
 
 ## Objective
 Integrate safe broker-side TP management, Position lifecycle handling, and Mode/GridStep reset orchestration. Existing owned Positions must remain managed even when new entries are blocked.
