@@ -182,6 +182,29 @@ void AssertAnchorPersistenceState(
   }
 }
 
+// Replaces one pipe-delimited STATE header field at a fixed index and reports
+// how many fields changed (0 or 1). The header layout up to the Anchor State
+// field is identical for every supported STATE version (v1-v6), so addressing
+// it by index keeps the corruption fixture correct when the writer advances.
+int ReplaceStateHeaderField(string &payload, int field_index, string value)
+{
+  string fields[];
+  int field_count = StringSplit(payload, '|', fields);
+  if(field_index < 0 || field_index >= field_count || fields[1] != "STATE")
+    return 0;
+
+  if(fields[field_index] == value)
+    return 0;
+
+  fields[field_index] = value;
+  string rebuilt = fields[0];
+  for(int index = 1; index < field_count; index++)
+    rebuilt += "|" + fields[index];
+
+  payload = rebuilt;
+  return 1;
+}
+
 void AssertRejectedAnchorJournalRecord(
   string instance_id,
   string snapshot_instance_id,
@@ -841,15 +864,13 @@ void RunAnchorPersistenceIntegrationTests(string instance_id)
     ready_source.LastSequence(),
     "A3-08 ACTIVE without Mapping");
 
-  // STATE payload v2 appends has_fixed_lot|fixed_lot|fixed_lot_migration_key
-  // after the Anchor State field, so the header pattern includes them.
+  // The Anchor State field is header index 17 for every supported STATE
+  // version. Only that field changes, so the fixture proves the Reducer rejects
+  // READY while a Position Mapping is still serialized.
   string ready_with_mapping_payload = active_payload;
   Tests.AssertEqualInt(
     "A3-08 set READY while Mapping remains serialized",
-    StringReplace(
-      ready_with_mapping_payload,
-      "|200|1|0|0|-|R",
-      "|200|0|0|0|-|R"),
+    ReplaceStateHeaderField(ready_with_mapping_payload, 17, "0"),
     1);
   AssertRejectedAnchorSnapshot(
     instance_id + "_A308_READY_MAPPED",

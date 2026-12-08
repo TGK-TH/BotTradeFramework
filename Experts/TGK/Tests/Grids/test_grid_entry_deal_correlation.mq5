@@ -1210,10 +1210,14 @@ int OnInit()
 
     string snapshot_payload = "";
     Tests.AssertTrue("export Snapshot", reducer.ExportSnapshot(snapshot_payload));
-    // WP-06C.1 moved the STATE payload to v5 (Initial request config fields).
+    // WP-06D advanced the STATE writer to v6 (Anchor presence, committed Mode
+    // Reset history and the pending reset target). Assert the current writer
+    // constant so this stays correct when the version advances again.
     Tests.AssertTrue(
-      "STATE payload is versioned v5",
-      StringFind(snapshot_payload, "v5|STATE|") == 0);
+      "STATE payload uses the current writer version",
+      StringFind(
+        snapshot_payload,
+        TGK_GRID_MAPPING_STATE_MODE_RESET_PAYLOAD_VERSION + "|STATE|") == 0);
 
     CTGKGridEntryMappingReducer restored;
     restored.Initialize(UT_SYMBOL, UT_MAGIC, UT_INSTANCE);
@@ -1717,12 +1721,12 @@ int OnInit()
     }
     storage.DeleteJournal();
 
-    // WP-06C.1 advances the standalone Journal record schema from 3 to 4 for
-    // the dedicated INITIAL_ENTRY_RESOLVED and INITIAL_BOOTSTRAP records.
+    // WP-06D advances the standalone Journal record schema from 4 to 5 for the
+    // Mode Reset records 10-12; schema 1-4 files remain readable.
     Tests.AssertEqualInt(
-      "Journal record schema v4",
+      "Journal record schema v5",
       TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION,
-      4);
+      5);
   }
   Tests.EndTest();
 
@@ -2331,8 +2335,9 @@ int OnInit()
       restored.DealCount(),
       1);
 
-    // CR-06: STATE v4/v5 must reject a mapped positive-fill Snapshot if its
-    // retained Deal evidence is missing, rather than silently restoring it.
+    // CR-06: the current STATE writer must reject a mapped positive-fill
+    // Snapshot if its retained Deal evidence is missing, rather than silently
+    // restoring it.
     string missing_evidence_payload = "";
     string mapped_snapshot_fields[];
     int mapped_snapshot_field_count = StringSplit(
@@ -2343,7 +2348,9 @@ int OnInit()
     if(mapped_snapshot_field_count > 21 &&
        (mapped_snapshot_fields[0] == TGK_GRID_MAPPING_STATE_PAYLOAD_VERSION ||
         mapped_snapshot_fields[0] ==
-          TGK_GRID_MAPPING_STATE_INITIAL_PAYLOAD_VERSION) &&
+          TGK_GRID_MAPPING_STATE_INITIAL_PAYLOAD_VERSION ||
+        mapped_snapshot_fields[0] ==
+          TGK_GRID_MAPPING_STATE_MODE_RESET_PAYLOAD_VERSION) &&
        mapped_snapshot_fields[14] == "1")
     {
       mapped_snapshot_fields[14] = "0";
@@ -2368,7 +2375,7 @@ int OnInit()
     CTGKGridEntryMappingReducer missing_evidence_restored;
     missing_evidence_restored.Initialize(UT_SYMBOL, UT_MAGIC, UT_INSTANCE);
     Tests.AssertFalse(
-      "STATE v5 mapped Snapshot without Deal evidence is rejected",
+      "current STATE mapped Snapshot without Deal evidence is rejected",
       missing_evidence_restored.RestoreSnapshot(
         missing_evidence_payload,
         reducer.LastSequence()));

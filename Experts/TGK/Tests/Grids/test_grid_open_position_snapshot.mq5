@@ -994,6 +994,111 @@ int OnInit()
     c06_acquirer.Consume(c06_unsuccessful, 4));
   Tests.EndTest();
 
+  // -------------------------------------------------------------------------
+  // WP-05C Foreign Position flatness: a complete, total-stable scan pair whose
+  // Owned Set is empty proves this instance flat even while Foreign Positions
+  // keep the account total non-zero.
+  Tests.BeginTest("C-18 a Foreign-only account yields an accepted empty Snapshot");
+  STGKGridOpenPositionRecord c18_first[];
+  STGKGridOpenPositionRecord c18_second[];
+  PushRecord(c18_first, "3200001", 4200001, "EURUSD", 710999, 0.10);
+  PushRecord(c18_first, "3200002", 4200002, "EURUSD", 710999, 0.20);
+  CopyRecords(c18_first, c18_second);
+
+  CFakeOpenPositionSource c18_source;
+  CopyRecords(c18_first, c18_source.first_scan);
+  CopyRecords(c18_second, c18_source.second_scan);
+  CTGKGridOpenPositionAcquirer c18_acquirer;
+  Tests.AssertTrue(
+    "initialize acquirer",
+    c18_acquirer.Initialize(c18_source, UT_SYMBOL, UT_MAGIC));
+
+  STGKGridOpenPositionSnapshot c18_snapshot;
+  Tests.AssertTrue(
+    "a Foreign-only account acquires a Snapshot",
+    c18_acquirer.Acquire(0, c18_snapshot));
+  Tests.AssertEqualInt(
+    "foreign-only Snapshot is COMPLETE",
+    (int)c18_snapshot.status,
+    (int)TGK_GRID_OPEN_POSITION_COMPLETE);
+  Tests.AssertEqualInt(
+    "the first total counts every Position",
+    c18_snapshot.first_scan_total,
+    2);
+  Tests.AssertEqualInt(
+    "the second total counts every Position",
+    c18_snapshot.second_scan_total,
+    2);
+  Tests.AssertEqualInt(
+    "no Foreign Position enters the Owned Set",
+    c18_acquirer.OwnedCount(),
+    0);
+  Tests.AssertTrue(
+    "the flatness token is consumable",
+    c18_acquirer.Consume(c18_snapshot, 0));
+  STGKGridOpenPositionRecord c18_owned[];
+  Tests.AssertTrue(
+    "the consumed flatness Set is empty",
+    c18_acquirer.TakeConsumedSnapshot(c18_snapshot, c18_owned));
+  Tests.AssertEqualInt("no trusted Position is transferred", ArraySize(c18_owned), 0);
+  Tests.EndTest();
+
+  Tests.BeginTest("C-19 a failed read on a Foreign Position rejects the flatness proof");
+  CFakeOpenPositionSource c19_source;
+  CopyRecords(c18_first, c19_source.first_scan);
+  CopyRecords(c18_second, c19_source.second_scan);
+  c19_source.fail_property_read_index = 0;
+  c19_source.fail_property_read = FAKE_PROPERTY_MAGIC;
+  CTGKGridOpenPositionAcquirer c19_acquirer;
+  Tests.AssertTrue(
+    "initialize acquirer",
+    c19_acquirer.Initialize(c19_source, UT_SYMBOL, UT_MAGIC));
+
+  STGKGridOpenPositionSnapshot c19_snapshot;
+  Tests.AssertFalse(
+    "a failed Foreign read acquires nothing",
+    c19_acquirer.Acquire(0, c19_snapshot));
+  Tests.AssertEqualInt(
+    "the failed read is INVALID",
+    (int)c19_snapshot.status,
+    (int)TGK_GRID_OPEN_POSITION_INVALID);
+  Tests.AssertEqualInt(
+    "no empty Owned Set is inferred from the failure",
+    c19_acquirer.OwnedCount(),
+    0);
+  Tests.AssertFalse(
+    "an invalid Snapshot yields no token",
+    c19_acquirer.Consume(c19_snapshot, 0));
+  Tests.EndTest();
+
+  Tests.BeginTest("C-20 a Foreign-only account with differing totals is UNSTABLE");
+  STGKGridOpenPositionRecord c20_second[];
+  CopyRecords(c18_first, c20_second);
+  PushRecord(c20_second, "3200003", 4200003, "EURUSD", 710999, 0.30);
+  Tests.AssertEqualInt(
+    "a differing account total is UNSTABLE",
+    (int)AcquireStatus(c18_first, c20_second),
+    (int)TGK_GRID_OPEN_POSITION_UNSTABLE);
+  Tests.EndTest();
+
+  Tests.BeginTest("C-21 an Owned Position appearing between scans is UNSTABLE");
+  STGKGridOpenPositionRecord c21_foreign[];
+  STGKGridOpenPositionRecord c21_owned[];
+  PushRecord(c21_foreign, "3200004", 4200004, "EURUSD", 710999, 0.10);
+  PushRecord(c21_owned, "3100001", 4100001, UT_SYMBOL, UT_MAGIC, 0.10);
+  Tests.AssertEqualInt(
+    "an Owned Position that appears is UNSTABLE",
+    (int)AcquireStatus(c21_foreign, c21_owned),
+    (int)TGK_GRID_OPEN_POSITION_UNSTABLE);
+  Tests.EndTest();
+
+  Tests.BeginTest("C-22 an Owned Position disappearing between scans is UNSTABLE");
+  Tests.AssertEqualInt(
+    "an Owned Position that disappears is UNSTABLE",
+    (int)AcquireStatus(c21_owned, c21_foreign),
+    (int)TGK_GRID_OPEN_POSITION_UNSTABLE);
+  Tests.EndTest();
+
   Tests.EndSuite();
   return INIT_SUCCEEDED;
 }

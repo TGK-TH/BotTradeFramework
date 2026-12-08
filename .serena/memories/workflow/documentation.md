@@ -15,8 +15,12 @@
 4. Verify docs against source/tests; do not infer Compile/Runtime PASS from static checks.
 5. Run mandatory Documentation Consistency Gate: `Docs/Development/documentation-consistency-gate.md`.
 6. Update Serena `workflow/current-phase` and relevant durable memories.
-7. Verify local Markdown links and `git diff --check`; inspect the complete diff and working-tree state.
+7. Verify docs links and `git diff --check`; inspect the complete diff and working-tree state.
 8. Do not close the WP/Phase if semantic contradictions or required checks remain unresolved.
+
+## Documentation-only ownership
+- When a remaining task is documentation-only, ChatGPT (CTO) may update the project documents directly; do not send Freebuff a task that consists only of document edits.
+- Use Freebuff for implementation, tests, or work that materially requires code changes. If a mixed task includes code/tests and supporting documentation, Freebuff may update implementation-facing evidence as part of that task; subsequent documentation-only cleanup/status synchronization belongs to ChatGPT.
 
 ## Documentation Consistency Gate
 - Review all affected current-status surfaces: `PROJECT_STATUS.md`, roadmap/README, architecture, Testing, Phase Notes, ADRs, `AGENTS.md`, and relevant Serena memories.

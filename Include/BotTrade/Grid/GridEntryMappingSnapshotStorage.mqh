@@ -3,12 +3,14 @@
 
 #include <BotTrade/Grid/GridEntryMappingReducer.mqh>
 
-// WP-06C.1 advances the Production Snapshot Storage envelope from schema 1 to
-// 2 so it may carry the Initial Intent/Bootstrap records 8 and 9. Schema 1
-// files (manifest, Snapshot envelope and Journal header) remain readable and
-// stay limited to record types 1-7.
-#define TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION 2
+// WP-06C.1 advanced the Production Snapshot Storage envelope from schema 1 to
+// 2 so it may carry the Initial Intent/Bootstrap records 8 and 9. WP-06D
+// advances it to 3 for the Mode Reset records 10-12. Schema 1 and 2 files
+// (manifest, Snapshot envelope and Journal header) remain readable and keep
+// their original record-type limits.
+#define TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION 3
 #define TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION 1
+#define TGK_GRID_MAPPING_SNAPSHOT_INITIAL_SCHEMA_VERSION 2
 #define TGK_GRID_MAPPING_MAX_SNAPSHOT_BYTES 16777216
 #define TGK_GRID_MAPPING_MAX_JOURNAL_BYTES 16777216
 
@@ -25,8 +27,11 @@ bool TGKGridMappingRecordTypeAllowedInSnapshotSchema(
     return record_type <=
            (int)TGK_GRID_MAPPING_RECORD_ENTRY_ORDER_FINALIZED;
 
-  if(schema_version == TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION)
+  if(schema_version == TGK_GRID_MAPPING_SNAPSHOT_INITIAL_SCHEMA_VERSION)
     return record_type <= (int)TGK_GRID_MAPPING_RECORD_INITIAL_BOOTSTRAP;
+
+  if(schema_version == TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION)
+    return record_type <= (int)TGK_GRID_MAPPING_RECORD_ANCHOR_BOOTSTRAP;
 
   return false;
 }
@@ -453,6 +458,7 @@ private:
 
     long schema_version = StringToInteger(fields[1]);
     if((schema_version != TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION &&
+        schema_version != TGK_GRID_MAPPING_SNAPSHOT_INITIAL_SCHEMA_VERSION &&
         schema_version != TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION) ||
        StringFormat("%d", (int)schema_version) != fields[1] ||
        fields[2] != m_identity_hex ||
@@ -594,6 +600,7 @@ private:
 
     long envelope_schema = StringToInteger(header_fields[1]);
     if((envelope_schema != TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION &&
+        envelope_schema != TGK_GRID_MAPPING_SNAPSHOT_INITIAL_SCHEMA_VERSION &&
         envelope_schema != TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION) ||
        StringFormat("%d", (int)envelope_schema) != header_fields[1] ||
        header_fields[2] != m_identity_hex ||
@@ -787,6 +794,7 @@ private:
 
     long manifest_schema = StringToInteger(fields[1]);
     if((manifest_schema != TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION &&
+        manifest_schema != TGK_GRID_MAPPING_SNAPSHOT_INITIAL_SCHEMA_VERSION &&
         manifest_schema != TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION) ||
        StringFormat("%d", (int)manifest_schema) != fields[1] ||
        fields[2] != m_identity_hex)
@@ -1168,7 +1176,7 @@ private:
   bool IsValidRecordType(ENUM_TGK_GRID_MAPPING_RECORD_TYPE record_type)
   {
     return record_type >= TGK_GRID_MAPPING_RECORD_ENTRY_INTENT &&
-           record_type <= TGK_GRID_MAPPING_RECORD_INITIAL_BOOTSTRAP;
+           record_type <= TGK_GRID_MAPPING_RECORD_ANCHOR_BOOTSTRAP;
   }
 
   bool IsRecordTypeAllowedInEnvelopeSchema(
@@ -1314,6 +1322,7 @@ public:
   {
     m_write_schema_override =
       (schema_version == TGK_GRID_MAPPING_SNAPSHOT_LEGACY_SCHEMA_VERSION ||
+       schema_version == TGK_GRID_MAPPING_SNAPSHOT_INITIAL_SCHEMA_VERSION ||
        schema_version == TGK_GRID_MAPPING_SNAPSHOT_SCHEMA_VERSION)
       ? schema_version
       : 0;

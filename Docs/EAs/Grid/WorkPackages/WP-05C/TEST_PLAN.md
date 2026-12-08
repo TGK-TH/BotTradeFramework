@@ -1,6 +1,6 @@
 # WP-05C — Test Plan
 
-**สถานะ: APPROVED สำหรับ Design/Scope 2026-11-25 — Implementation ยัง NOT AUTHORIZED**
+**สถานะ: APPROVED สำหรับ Design/Scope 2026-11-25 — Implementation AUTHORIZED 2026-12-06 (Foreign Position flatness correction, §6)**
 
 ## 1. Preconditions
 
@@ -93,7 +93,20 @@
 - A successful append followed by an unexpected in-memory apply failure is Recovery Required; do not release Coordinator Gate.
 - No-op batch has no journal record and does not increment sequence.
 
-### 5.4 Compile / Runtime Evidence
+### 5.4 Foreign Position Flatness Cases (2026-12-06)
+
+เพิ่มใน `test_grid_open_position_snapshot.mq5` (Fake Port เท่านั้น; ไม่มี Trade Request) หลัง C-17
+
+| ID | Scenario | Expected Result |
+|---|---|---|
+| C-18 | บัญชีมีเฉพาะ Foreign Positions ที่ผ่าน validation; ทั้งสอง Scan complete, Account Total ตรงกัน (ไม่ใช่ศูนย์), Owned Sets ว่างทั้งคู่ | `COMPLETE`; `first_scan_total == second_scan_total != 0`; `OwnedCount() == 0`; ไม่มี Foreign Position เข้า Owned Set; Token ถูก Consume และ TakeConsumedSnapshot ได้ Set ว่าง |
+| C-19 | Foreign Position ตัวใดตัวหนึ่งอ่าน Required Property ไม่ได้ (Getter ล้มเหลว) | Snapshot `INVALID`; ไม่มี Owned Position ค้าง; ไม่มี accepted token; ห้ามตีความเป็น Instance flat |
+| C-20 | Account Total ต่างกันระหว่างสอง Scan ในบัญชีที่มีเฉพาะ Foreign Positions (เช่น 1 vs 2) | `UNSTABLE` หลัง bounded retry; ไม่มี accepted token |
+| C-21 | Owned Position ปรากฏระหว่างสอง Scan (Scan แรกมีเฉพาะ Foreign, Scan ที่สองมีเฉพาะ Owned; Total เท่ากัน) | `UNSTABLE`; ไม่มี accepted token |
+| C-22 | Owned Position หายไประหว่างสอง Scan (Scan แรกมีเฉพาะ Owned, Scan ที่สองมีเฉพาะ Foreign; Total เท่ากัน) | `UNSTABLE`; ไม่มี accepted token |
+| C-23 | บัญชีว่างจริง (Total = 0) ทั้งสอง Scan complete | ยังคง `COMPLETE` + Owned ว่าง — ครอบด้วย `Empty Snapshot is accepted only after two successful zero scans` (เดิม) |
+
+### 5.5 Compile / Runtime Evidence
 
 - Compile every direct/transitive consumer of changed headers to `0 errors, 0 warnings`.
 - Implementer does not run MT5 tests. Product Owner runs the new two EAs, affected existing Reducer/Storage/Coordinator/Restoration tests, and the complete latest no-trade Grid Regression suite.

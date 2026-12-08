@@ -161,8 +161,16 @@ ENUM_TGK_GRID_LEVEL_STATE TGKGridInitialLevelState(
          : TGK_GRID_LEVEL_READY;
 }
 
+// WP-06D Lifecycle Mirror schema versions. Schema 1 is the legacy set that
+// carries no Bounds or Config Epoch evidence; schema 2 adds both so a Mirror
+// written after a committed Mode Reset can be compared field by field.
+#define TGK_GRID_MIRROR_SCHEMA_LEGACY 1
+#define TGK_GRID_MIRROR_SCHEMA_CURRENT 2
+
 // Persisted state for one Grid Instance.
 // Keep this structure strategy-neutral so V1 and V2 can share the Grid Engine.
+// "mirror_schema_version" reports which schema Restore() actually read; it is
+// never written as an independent field.
 struct STGKGridInstanceData
 {
   string instance_id;
@@ -183,6 +191,13 @@ struct STGKGridInstanceData
 
   int level_count;
   datetime last_state_change;
+
+  // WP-06D Mirror Schema 2. Schema 1 restores both Bounds and the Config Epoch
+  // as 0 and must never be treated as proof that those values match.
+  long mirror_schema_version;
+  double lower_bound;
+  double upper_bound;
+  long config_epoch;
 };
 
 #endif

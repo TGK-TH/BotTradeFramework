@@ -2,8 +2,8 @@
 
 **Card:** WP-05C Open Positions Reconciliation
 **Implementer:** Freebuff
-**วันที่:** 2026-11-27
-**สถานะ:** Implemented — User Verification PASS หลัง Remediation CR-01…CR-06 (Product Owner รัน MT5 Test ครบทุกไฟล์) — รอ CTO Code Review รอบถัดไป
+**วันที่:** 2026-11-27 (เพิ่มงาน 2026-12-06: Foreign Position flatness — §17)
+**สถานะ:** ปิดเมื่อ 2026-11-27 (§16.4) — **แต่ต่อมาเปิดงาน Correction 2026-12-06:** Foreign Position flatness implemented (§17) และ **Product Owner รายงาน no-trade tests ผ่านทั้งหมดบน build หลังแก้ (2026-12-07)** → **รอ CTO Review** (ยังไม่ใช่ CTO approval และไม่ใช่การปิด WP-05C)
 **Branch:** `feature/grid-trading`
 **Pre-change tree:** Clean (ไม่มี staged/unstaged/untracked changes ก่อนเริ่มงาน)
 
@@ -177,7 +177,7 @@ Compile Evidence เป็นหลักฐานของ Compile เท่า
 | Requirement | การ Implement |
 |---|---|
 | Two full scans ใน Serialized Event เดียว | `Acquire()` เรียก `CaptureScan()` สองครั้งต่อเนื่อง ไม่มี Queue |
-| Scan failure ≠ Empty | `CaptureScan()` คืน false → `INVALID`; Empty ยอมรับเฉพาะเมื่อทั้งสองรอบสำเร็จและ Total = 0 |
+| Scan failure ≠ Empty | `CaptureScan()` คืน false → `INVALID`; Empty Owned Set ยอมรับเมื่อทั้งสองรอบสำเร็จ, Total ตรงกัน และ Owned Sets ว่างตรงกัน (Total ≠ 0 จาก Foreign Position ไม่บล็อก — ดู §15) |
 | Account Total เปลี่ยนระหว่าง Scan | ตรวจ `TotalPositions()` ซ้ำท้าย Scan, ไม่ตรง → `INVALID`; ความเสถียรระหว่างสอง Scan ตัดสินจาก Owned Position Set ไม่ใช่ Account Total |
 | Ticket 0 / Select ล้มเหลว / Property Read ล้มเหลว | ทุกจุดคืน `INVALID` ทั้งชุด |
 | Order-independent Owned set comparison | `SetsMatch()` match ด้วย Identifier และเทียบ Ticket/Symbol/Magic/Volume |
@@ -250,7 +250,8 @@ Product Owner รันเฉพาะ Test ใหม่ 2 ไฟล์ พบ 2
 - **อาการ:** Owned Set ที่ Stable แต่มี Foreign Position เพิ่มเข้ามาใน Scan ที่สองถูกปฏิเสธเป็น `UNSTABLE`
 - **สาเหตุ:** `Acquire()` เทียบ `first_total != second_total` (Account Total ดิบ) ก่อนสร้าง Owned Set ทำให้ Foreign Position ที่ไม่เกี่ยวกับ Grid นี้ทำให้ทั้ง Snapshot ใช้ไม่ได้
 - **การแก้:** ลบ Gate ที่เทียบ Account Total ดิบออก แล้วตัดสินความเสถียรจาก `SetsMatch(first_owned, second_owned)` ตาม SPEC §8.2 ที่ระบุให้เปรียบเทียบ **Owned Position Set** แบบไม่ขึ้นกับลำดับ Enumeration
-- **รักษา Contract เดิมไว้:** ยังตรวจ `TotalPositions()` ซ้ำท้ายทุก Scan (Total เปลี่ยนระหว่าง Scan → `INVALID`) และ Empty Owned Set ยังยอมรับเฉพาะเมื่อทั้งสอง Scan รายงาน Total = 0 ตาม SPEC §8.2 ข้อสุดท้าย
+- **รักษา Contract เดิมไว้:** ยังตรวจ `TotalPositions()` ซ้ำท้ายทุก Scan (Total เปลี่ยนระหว่าง Scan → `INVALID`)
+- **อัปเดต 2026-12-06:** เงื่อนไขเดิม "Empty Owned Set ยอมรับเฉพาะเมื่อ Total = 0" ถูก **แทนที่** ด้วย Foreign Position flatness contract — ดู §15 (SPEC §8.2 ถูกแก้แล้ว ไม่ใช่ Contract เดิมอีกต่อไป)
 
 ### 10.2 `test_grid_open_position_reconciliation` — ทุก Case คืน `INVALID` (2) และ Crash ที่บรรทัด 689
 
@@ -374,7 +375,7 @@ Test Case ครบ C-01…C-17 ตาม `TEST_PLAN.md` (C-02 วนทดส�
 |---|---|---|---|---|
 | SR-01 | ต่ำ (Disclose) | `GridOpenPositionReconciliation.mqh` `BuildBatch()` | Policy ไม่ตรวจ `snapshot.consumed` อีกต่อไป (Remediation §10.2) — ความสดของ Token จึงขึ้นกับ `Run()` ที่เรียก `Consume()` ก่อนเสมอ และ `base_sequence == LastSequence()` | ยอมรับได้เพราะ `Run()` เป็น Caller เดียวใน Scope นี้; WP-05D ต้องไม่เรียก `BuildBatch()` ตรง ๆ |
 | SR-02 | กลาง (Liveness) | `Run()` หลัง `ApplyCommittedRecord()` สำเร็จ | ถ้า Hydration หรือ Gate Release ล้มเหลว `m_recovery_required` **ไม่ถูกตั้ง** และ Batch ถูก Apply ไปแล้ว → `Run()` รอบถัดไปได้ `NO_CHANGE` ซึ่ง return ก่อนถึง Hydration/Release → Gate ค้างปิดจนกว่าจะ Restart (Fail Closed แต่ไม่มี In-process Retry) | ยืนยันว่าเป็นไปตาม SPEC §8.5 ("Recovery ต้องเริ่มจาก Reducer/Journal"); ให้ CTO ตัดสินว่าต้องมี Retry Path ใน WP-05D หรือไม่ |
-| SR-03 | กลาง (Operational) | `Acquire()` `empty_with_nonzero_total` | Owned Set ว่างแต่ Account Total ≠ 0 (มี Position ของ EA อื่น) → `UNSTABLE` ตลอด → Reconciliation ไม่มีวันสำเร็จและ Gate ไม่ถูกปล่อย | เป็นไปตาม SPEC §8.2 ข้อสุดท้ายตรงตัว; ต้องแจ้ง CTO ว่าพฤติกรรมนี้มีนัยสำคัญเมื่อรันร่วม EA อื่นบนบัญชีเดียวกัน |
+| SR-03 | ~~กลาง (Operational)~~ **RESOLVED 2026-12-06 (§15)** | `Acquire()` `empty_with_nonzero_total` | Owned Set ว่างแต่ Account Total ≠ 0 (มี Position ของ EA อื่น) → `UNSTABLE` ตลอด → Reconciliation ไม่มีวันสำเร็จและ Gate ไม่ถูกปล่อย | CTO/PO อนุมัติให้ผ่อนเงื่อนไข; เงื่อนไขถูกถอดออกและแทนด้วย `first_total == second_total` + `SetsMatch()` — ดู §15 |
 | SR-04 | ต่ำ (Future Risk) | `IsUnresolvedEntryEvidence()` | ตรวจแต่ละ Position เทียบ Unresolved Request แยกกัน จึงมีทางที่ 2 Position (Volume 0.2 + 0.2) ผ่านได้เมื่อ Associated Volume = 0.2 | ไม่มีผลด้านความปลอดภัยวันนี้เพราะ Evidence ไม่ Activate Target; ต้องแก้ก่อน WP-05D เริ่ม Derive State จาก Evidence |
 | SR-05 | ต่ำ | `GridEntryMappingReducer.mqh` `ApplyReconciliationBatch()` | ค่า return ของ `RestoreState()` ในสาขา `!valid` ไม่ถูกตรวจ — ถ้า Copy ระหว่าง Restore ล้มเหลว State อาจค้างบางส่วนขณะคืน `false` (โอกาสต่ำมากเพราะ Array ถูกจัดขนาดไว้แล้ว) | ควรตรวจ return และตั้ง `m_failed`; เสนอเป็น Finding ของ CTO ถ้าต้องการให้แก้ |
 | SR-06 | ต่ำ (Doc) | `AppendEvent()` + `TGK_GRID_MAPPING_MAX_RECONCILIATION_EVENTS` | Batch ที่มี Event เกิน Cap (= `TGK_GRID_MAPPING_MAX_POSITIONS`) ถูกปฏิเสธเป็น `INVALID` (Fail Closed) แต่ §7.4 เอกสารไว้เฉพาะ Record Bytes | เพิ่มหมายเหตุใน §7.4 หรือเอกสาร Phase เมื่อ CTO อนุมัติ |
@@ -482,7 +483,7 @@ Affected set มาจากการไล่ `#include` แบบ transitive �
 ### 14.6 Known Limitations / Follow-up (ไม่รวมในรอบนี้)
 
 - **CR-07 (Aggregate unresolved Entry Evidence Volume)** — ยังไม่แก้ตาม Handoff §5; ต้องทำก่อน WP-05D (ยังคงเป็น SR-04)
-- **Design Risk — Empty Owned Set while Foreign Positions exist** — คงพฤติกรรมเดิมตาม SPEC (Total ทั้งสอง Scan ต้องเป็น 0) ไม่ผ่อนเงื่อนไข
+- **Design Risk — Empty Owned Set while Foreign Positions exist** — ~~คงพฤติกรรมเดิม~~ **แก้แล้ว 2026-12-06 (§15):** ยอมรับ Empty Owned Set เมื่อการ Scan pair complete/stable และ Total ตรงกัน แม้ Total ≠ 0 จาก Foreign Position
 - **SR-06** — Batch ที่ Event เกิน Cap ถูกปฏิเสธเป็น `INVALID`; ยังไม่ได้เพิ่มหมายเหตุในเอกสาร §7.4
 - **Candidate assertion ใน CR-02** — `CTGKGridLevelRuntimeCoordinator` ไม่มี public accessor สำหรับ `m_candidate_offered`; Test จึงยืนยัน "ไม่มี Candidate จาก Release" ทางอ้อมด้วย `IsReconciliationPending()==false`, `HasPendingAnchorActivation()==false` และ Projection ที่ Hydrate ตรงกับ Reducer (ตัว `ReleaseReconciliationGate()` เองปฏิเสธการปล่อยถ้ามี Candidate ค้างอยู่แล้ว) — ถ้า CTO ต้องการ Assert ตรง ๆ ต้องเพิ่ม Read-only accessor ใน WP ถัดไป
 - **Production Adapter** — CR-01 แก้ `CTGKGridMT5OpenPositionSource` แล้ว แต่ Unit Test ครอบได้เฉพาะ Fake Source (Contract เดียวกัน) ยังไม่มี Runtime Evidence ของ MT5 Position API จริง — ต้องยืนยันใน WP-05D
@@ -557,3 +558,110 @@ Product Owner รัน MT5 Test ครบทุกไฟล์ที่เก�
 - Trello Card ถูกย้ายไป `Done` และ Marked Complete พร้อมบันทึกผลปิดงาน
 - **CR-07 ยังคงเป็น Follow-up แยกต่างหากและเป็น Gate ก่อน WP-05D:** `IsUnresolvedEntryEvidence()` ต้อง aggregate Volume ของ Unmapped Live Position Identifiers ทั้งหมดที่สัมพันธ์กับ Unresolved Entry Request เดียวกัน แล้วตรวจเทียบกับ Requested Volume เพื่อป้องกันการยอมรับ Live Volume รวมที่เกินคำขอ ห้ามถือว่า CR-07 ถูกแก้หรือรวมอยู่ใน WP-05C
 - WP-05C ปิดแล้ว; WP-05D ยังห้ามเริ่มจนกว่า CR-07 จะได้รับการแก้ไข/ทดสอบและมีการอนุมัติ scope/implementation ตาม workflow
+
+---
+
+## 17. Foreign Position Flatness Correction — 2026-12-06
+
+**Authorization:** `FOREIGN_POSITION_FLATNESS_FREEBUFF_HANDOFF.md` (Product Owner อนุมัติ 2026-12-06) และ `WP-06D/CTO_GAP3_DECISIONS.md` — เลือกแนวทาง Option A ที่ Implementer เสนอใน `WP-06D/IMPLEMENTATION_REPORT.md` §13.8
+**Implementer:** Freebuff
+**ขอบเขต:** เปลี่ยนเงื่อนไข Empty Owned Set ของ Snapshot acquisition + SPEC/TEST_PLAN + tests + รายงาน — **ไม่มี Trade Request, ไม่แตะ Foreign Position, ไม่เปลี่ยน Scope อื่นของ WP-05C**
+
+### 17.1 สาเหตุ
+
+บนบัญชีที่ EA อื่น/Position manual เปิดอยู่ Account Position Total ≠ 0 ตลอด ทำให้ `Acquire()` ปฏิเสธ Empty Owned Set เป็น `UNSTABLE` ทุกครั้ง → Mode Reset ปิด owned Positions ได้แต่ไม่มีวัน commit (WP-06D scenario 8 ทำไม่ได้) ทั้งที่ Foreign Position ไม่ใช่ owned Position ของ Instance นี้
+
+### 17.2 การแก้ Source (ไฟล์เดียว)
+
+`Include/BotTrade/Grid/GridOpenPositionSnapshot.mqh` — `CTGKGridOpenPositionAcquirer::Acquire()`:
+- ลบเงื่อนไข `empty_with_nonzero_total` (Empty Owned Set + Total ≠ 0 → Unstable) ออก
+- ความ Stable ยังบังคับ `first_total == second_total` **และ** `SetsMatch()` ของ Owned Position Set (order-independent) — ไม่มีเงื่อนไขใดถูกผ่อนนอกเหนือจาก Empty Owned Set
+- ไม่แตะ: `CaptureScan()` validation ต่อทุก index/Ticket/Property, duplicate Ticket/Identifier check, `BuildOwnedSet()` filter Symbol + Instance Magic, bounded retry, `Consume()`/`TakeConsumedSnapshot()` grant, reconciliation policy, journal/storage
+- อัปเดต comment ในหัวไฟล์และใน `Acquire()` ให้ระบุ Foreign Position flatness contract
+
+**เงื่อนไขที่ต้องครบก่อนยอมรับ (ตรงตาม handoff):** (1) ทั้งสอง Scan complete (2) ทุก Position ผ่าน Ticket selection + required property read (3) `first_total == second_total` (4) `SetsMatch()` ผ่านแบบไม่ขึ้นกับลำดับ (5) Owned Sets ว่างทั้งคู่
+
+### 17.3 Tests ที่เพิ่ม/ปรับ (no-trade, fake port เท่านั้น)
+
+`Experts/TGK/Tests/Grids/test_grid_open_position_snapshot.mq5`
+
+| Test | สิ่งที่พิสูจน์ |
+|---|---|
+| `C-18 a Foreign-only account yields an accepted empty Snapshot` | Foreign 2 ตัว, Total 2/2, Owned ว่าง → `COMPLETE`; Token Consume ได้; `TakeConsumedSnapshot()` คืน Set ว่าง |
+| `C-19 a failed read on a Foreign Position rejects the flatness proof` | Magic Getter ของ Foreign ล้มเหลว → `INVALID`, Owned ว่าง, ไม่มี token (ห้ามตีความเป็น flat) |
+| `C-20 a Foreign-only account with differing totals is UNSTABLE` | Total 1 vs 2 → `UNSTABLE` |
+| `C-21 an Owned Position appearing between scans is UNSTABLE` | Total เท่ากันแต่ Owned Set ต่าง (ว่าง → 1) → `UNSTABLE` |
+| `C-22 an Owned Position disappearing between scans is UNSTABLE` | Total เท่ากันแต่ Owned Set ต่าง (1 → ว่าง) → `UNSTABLE` |
+| C-23 (เดิม) `Empty Snapshot is accepted only after two successful zero scans` | บัญชีว่างจริง Total 0/0 ยัง `COMPLETE` |
+
+`Experts/TGK/Tests/Grids/test_grid_mode_reset_integration.mq5` — `RunIntegratedMultiPositionReset` (scenario 8)
+- หลัง owned Positions ถูกปิดครบและเหลือเฉพาะ Foreign Position: cycle ถัดไปคืน `TGK_GRID_RESET_CYCLE_COMMITTED`
+- ยืนยัน: ไม่มี Close request เพิ่ม (ยัง 2), Mapping สุดท้ายถูกล้างด้วย snapshot evidence, Foreign Position ยังอยู่ใน snapshot และไม่เคยถูก Close, pending reset หมดไป, config เป็น anchorless `SELL` / epoch 2 / step 10 / bounds 3900–4100, anchored accessor ถูก reject, cycle ถัดไป `IDLE` และไม่มี Close/commit ซ้ำ
+
+### 17.4 Compile Evidence (Developer Compile Gate)
+
+ทุกโปรแกรมที่ include `GridOpenPositionSnapshot.mqh` โดยตรงหรือผ่าน header ที่เกี่ยวข้อง:
+
+| Program | Result |
+|---|---|
+| `Experts/TGK/TGK_GridV1.mq5` | 0 errors, 0 warnings |
+| `test_grid_initial_entry.mq5` | 0 errors, 0 warnings |
+| `test_grid_mode_reset.mq5` | 0 errors, 0 warnings |
+| `test_grid_mode_reset_close.mq5` | 0 errors, 0 warnings |
+| `test_grid_mode_reset_integration.mq5` | 0 errors, 0 warnings |
+| `test_grid_normal_entry_runtime.mq5` | 0 errors, 0 warnings |
+| `test_grid_open_position_reconciliation.mq5` | 0 errors, 0 warnings |
+| `test_grid_open_position_snapshot.mq5` | 0 errors, 0 warnings |
+| `test_grid_position_management.mq5` | 0 errors, 0 warnings |
+| `test_grid_post_reset_entry.mq5` | 0 errors, 0 warnings |
+
+### 17.5 Tests Run / Not Run
+
+- **Implementer ไม่ได้รัน MT5 test suite** ตาม `AGENTS.md`
+- **Product Owner รัน (no-trade), รายงาน 2026-12-07: ผ่านทั้งหมด** — ครอบชุดที่กำหนดไว้: `test_grid_open_position_snapshot`, `test_grid_open_position_reconciliation`, `test_grid_normal_entry_runtime`, `test_grid_mode_reset_integration`, `test_grid_mode_reset_close`, `test_grid_mode_reset`, `test_grid_initial_entry`, `test_grid_post_reset_entry`, `test_grid_position_management` และ full no-trade Grid Regression
+- **ข้อจำกัดของหลักฐาน:** ไม่มีตัวเลข test/assertion ของรอบนี้ส่งมาให้ Implementer จึงบันทึกเฉพาะ "ผ่านทั้งหมด" ตามที่ Product Owner รายงาน ไม่ได้สรุปจำนวนเคสเอง
+- สถานะ correction นี้: **Implemented + Compile 0/0 + Product Owner Test PASS** — ยังไม่ใช่ CTO approval
+
+#### รอบแก้ fixture ของ persistence tests (2026-12-07)
+
+- **อาการที่ PO รายงาน:** `test_grid_persistence` ล้ม 1 test / 2 assertions — log มี `read-back failed for UT2043133211_1796658173`, `FAIL: save succeeds | actual=false`, `FAIL: restore succeeds | actual=false` (`Tests: 6 total, 5 passed, 1 failed`; `Assertions: 24 total, 22 passed, 2 failed`)
+- **การวินิจฉัย (static):** fixture ยังเป็น **Mirror Schema 1** — ไม่ได้ตั้ง `mirror_schema_version`, `lower_bound`, `upper_bound`, `config_epoch` ซึ่ง Schema 2 บังคับ; `GridPersistence::Save()` เขียน schema 2 แล้วทำ read-back ด้วย `Restore()` ตามหน้าที่ที่ถูกต้อง → read-back ล้มเพราะค่าขยะใน local struct (ตกที่ `MathIsValidNumber()` / `config_epoch < 0`) **ไม่ใช่ defect ของ `GridPersistence`** และ production caller ตั้ง Schema 2 ครบแล้ว
+- **การแก้ (test เท่านั้น ไม่แตะ Production):** `test_grid_persistence.mq5` `FillValidData()` และ `test_grid_restart_persistence.mq5` `FillRestartData()` ตั้ง Schema 2 ครบ (bounds/epoch/schema version) + เพิ่ม assertions ว่า read-back คืน schema version, lower bound, upper bound และ config epoch ตรง; compile 2 โปรแกรม = 0 errors / 0 warnings
+- **ผลหลังแก้:** Product Owner รายงานว่า `test_grid_persistence` และ `test_grid_restart_persistence` ผ่าน (รวมทั้งชุด no-trade ทั้งหมด) — ไม่มี production change ในรอบนี้
+
+### 17.6 Safety argument (ทำไมการยอมรับ Empty Owned Set ยัง fail-closed)
+
+- Empty ยัง **ไม่เคย** derive จาก scan failure: `CaptureScan()` ต้องสำเร็จทั้งสองรอบ, ทุก index มี Ticket ≠ 0, Select สำเร็จ, ทุก required property อ่านสำเร็จและผ่าน validation, และ Total ปลาย Scan ตรงกับต้น Scan
+- Owned Set ยังถูกกรองด้วย Symbol + Instance Magic หลัง full scan เท่านั้น; Foreign Position ไม่ถูก adopt, ไม่ถูก map, ไม่ถูก close — เมื่อ Empty Owned Set ผ่านการยืนยัน แต่ยังมี Mapping ค้างอยู่ ระบบจะบันทึก Full Close เพื่อปิด Mapping เหล่านั้นตาม Snapshot evidence; หากไม่มี Mapping ค้าง Reconciliation จะเป็น no-op
+- ความ Stable ยังต้อง Total ตรงกันระหว่างสอง Scan: ถ้า membership เปลี่ยนระหว่าง Scan จน Total ต่าง → `UNSTABLE`
+- Duplicate Ticket/Identifier check และ single-use token/generation guard ไม่ถูกแตะ
+
+### 17.7 Known Limitations
+
+- **Foreign membership ที่เปลี่ยนระหว่างสอง Scan แต่ Total เท่ากัน** (เช่น Foreign ปิดหนึ่งตัวและเปิดอีกตัว) ถูกยอมรับตามสัญญาที่อนุมัติ: ไม่เปรียบเทียบรายละเอียด Foreign เลย นอกเหนือจาก full-scan validation + Total — เป็นการตัดสินใจของ CTO/PO ไม่ใช่ช่องโหว่ที่Implementer เลือกเอง
+- Scan pair ไม่ atomic ในระดับ broker (อ่านสองรอบ) — เหมือนเดิม; การป้องกันคือ Total + Owned Set comparison
+- ยังไม่มี Runtime Evidence กับ MT5 Position API จริง (Unit test ใช้ Fake Port) — ต้องยืนยันใน WP-05D
+- **Residual risk ที่ต้อง disclose (adversarial):** เงื่อนไขเดิม `empty_with_nonzero_total` ทำหน้าที่เป็น belt-and-braces กันกรณี " enumeration มองข้าม Owned Position ที่ยังเปิดอยู่ " เมื่อบัญชีมี Foreign Position; เมื่อถอดออก ความสมบูรณ์ของ Scan จะพึ่ง `TotalPositions()` + per-index validation + `total_after == total` เท่านั้น (ระดับเดียวกับที่ใช้ยอมรับ non-empty Owned Set อยู่แล้ว) ถ้า enumeration ผิดพร่องแบบสอดคล้องกันทั้งสองรอบและ Total ไม่เปลี่ยน จะเห็นเป็น empty owned → reconciliation อาจออก Full Close ของ Mapping ที่ยังเปิด — ความเสี่ยงนี้อยู่ในระดับเดียวกับ snapshot ซ้ำที่ "มองข้าม" Position ตัวใดตัวหนึ่งซึ่งมีอยู่ก่อนแล้ว และ CTO/PO ยอมรับแล้ว; WP-05D ควรยืนยันกับ MT5 Position API จริง
+- ไม่ได้แก้ SR-04/CR-07 (aggregate unresolved entry evidence volume) — ยังเป็น Gate ของ WP-05D ตาม §16.4
+
+### 17.8 สถานะ
+
+- Source/Test/Docs ของ correction นี้ Implemented + Compile 0/0 ครบ 10 โปรแกรม (บวก 2 โปรแกรม persistence test ที่แก้ fixture)
+- **Product Owner Test PASS แล้ว (2026-12-07, no-trade ทั้งชุด)** → **สถานะปัจจุบัน: รอ CTO Review**
+- WP-05C จะปิดได้เมื่อ CTO อนุมัติ; Implementer ไม่ปิดเอง
+- ไม่มี commit/push/stage/unstage/reset/clean/stash; staged/unstaged/untracked เดิม Preserve ไว้ทั้งหมด
+
+### 17.9 Changed Files ในรอบนี้
+
+| ไฟล์ | การเปลี่ยน |
+|---|---|
+| `Include/BotTrade/Grid/GridOpenPositionSnapshot.mqh` | ถอด `empty_with_nonzero_total`; อัปเดต header/Acquire comment |
+| `Experts/TGK/Tests/Grids/test_grid_open_position_snapshot.mq5` | เพิ่ม C-18…C-22 |
+| `Experts/TGK/Tests/Grids/test_grid_mode_reset_integration.mq5` | Scenario 8: pin INVALID → ยืนยัน COMMITTED ขณะ foreign เปิด |
+| `Docs/EAs/Grid/WorkPackages/WP-05C/SPEC.md` | §5/§6/§8.2 + สถานะ Authorization |
+| `Docs/EAs/Grid/WorkPackages/WP-05C/TEST_PLAN.md` | §5.4 C-18…C-23 + สถานะ |
+| `Docs/EAs/Grid/WorkPackages/WP-05C/IMPLEMENTATION_REPORT.md` | §17 + ปรับ §7.1/§10.1/SR-03/§14.6 |
+| `Docs/EAs/Grid/WorkPackages/WP-06/WP-06D/IMPLEMENTATION_REPORT.md` | §13.2/§13.5/§13.7/§13.10 + header |
+| `Docs/EAs/Grid/WorkPackages/WP-06/WP-06D/MODE_RESET_CTO_ARCHITECTURE.md` | §13 bullet: §7.4 resolved |
+
+**Git status หลังงาน (ย่อจาก `git status --short --untracked-files=all`):** ไฟล์ข้างต้นแสดงเป็น ` M`/`MM`/`AM` ตามสถานะ staging เดิมของแต่ละไฟล์ (มีทั้งไฟล์ที่ staged มาก่อนแล้วและไฟล์ที่ยังไม่ staged); `git diff --check` ผ่านหลังแก้ trailing whitespace ใน `SPEC.md`; ไม่มีการเรียกคำสั่ง git ที่เปลี่ยน staging

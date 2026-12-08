@@ -1034,7 +1034,8 @@ public:
     double ask,
     long time_msc,
     bool deal_backlog,
-    STGKGridNormalEntryCycleOutcome &outcome)
+    STGKGridNormalEntryCycleOutcome &outcome,
+    bool block_new_entries = false)
   {
     ResetOutcome(outcome);
 
@@ -1187,6 +1188,15 @@ public:
       m_status = result == TGK_GRID_COORDINATOR_REQUEST_UNRESOLVED
                  ? TGK_GRID_NORMAL_ENTRY_REQUEST_UNRESOLVED
                  : TGK_GRID_NORMAL_ENTRY_IDLE;
+      return m_status;
+    }
+
+    // WP-06D: Position protection or a pending reset keeps the new-entry gate
+    // closed. The observation still advanced the price baseline and persisted
+    // the Level activations, but no Request may be offered or sent.
+    if(block_new_entries)
+    {
+      m_status = TGK_GRID_NORMAL_ENTRY_IDLE;
       return m_status;
     }
 

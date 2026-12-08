@@ -15,6 +15,11 @@
 // WP-06C.1 STATE v5 adds the Initial Intent request-time configuration to the
 // Request row while keeping STATE v1-v4 readable. This payload version is
 // independent of the outer Snapshot Storage envelope version.
+// WP-06D STATE v6 adds has_anchor plus the complete pending Mode Reset target
+// and the last committed reset key. STATE v1-v5 remain readable; a legacy
+// Snapshot can only describe an anchored epoch, so has_anchor is inferred from
+// anchor > 0 and no pending reset exists.
+#define TGK_GRID_MAPPING_STATE_MODE_RESET_PAYLOAD_VERSION "v6"
 #define TGK_GRID_MAPPING_STATE_INITIAL_PAYLOAD_VERSION "v5"
 #define TGK_GRID_MAPPING_STATE_DEAL_V2_PAYLOAD_VERSION "v3"
 #define TGK_GRID_MAPPING_STATE_FIXED_LOT_PAYLOAD_VERSION "v2"
@@ -31,8 +36,20 @@
 // WP-06C.1, but such a Request has no captured configuration and can never be
 // bootstrapped.
 #define TGK_GRID_MAPPING_INITIAL_ENTRY_PAYLOAD_VERSION "v4"
+// WP-06D POST_RESET Initial Intent. Same 17-field layout as v4 but it is legal
+// only against an anchorless canonical epoch > 0 and its configuration must
+// equal the committed canonical projection.
+#define TGK_GRID_MAPPING_INITIAL_ENTRY_POST_RESET_PAYLOAD_VERSION "v5"
 #define TGK_GRID_MAPPING_INITIAL_ENTRY_RESOLVED_PAYLOAD_VERSION "v1"
 #define TGK_GRID_MAPPING_INITIAL_BOOTSTRAP_PAYLOAD_VERSION "v1"
+
+// WP-06D Mode Reset canonical records. Record types 10-12 are carried only by
+// Journal envelope schema 5 and Snapshot envelope schema 3.
+#define TGK_GRID_MAPPING_MODE_RESET_PAYLOAD_VERSION "v1"
+#define TGK_GRID_MAPPING_MODE_RESET_REQUESTED_TOKEN "MODE_RESET_REQUESTED"
+#define TGK_GRID_MAPPING_MODE_RESET_COMMITTED_TOKEN "MODE_RESET_COMMITTED"
+#define TGK_GRID_MAPPING_ANCHOR_BOOTSTRAP_TOKEN "ANCHOR_BOOTSTRAP"
+#define TGK_GRID_MAPPING_ANCHOR_BOOTSTRAP_PAYLOAD_VERSION "v1"
 #define TGK_GRID_MAPPING_PRE_CONFIG_EPOCH 0
 #define TGK_GRID_MAPPING_INITIAL_CONFIG_EPOCH 1
 #define TGK_GRID_MAPPING_FINALIZATION_PAYLOAD_VERSION "v1"
@@ -257,6 +274,10 @@ struct STGKGridInitialIntentProjection
   double final_vwap;
   string final_position_identifier;
   bool unresolved;
+  // WP-06D: the Config Epoch the Initial Intent targets. 0 is FRESH,
+  // > 0 is POST_RESET against the committed anchorless configuration.
+  long config_epoch;
+  bool post_reset;
 };
 
 struct STGKGridMappingPositionState
@@ -313,12 +334,28 @@ struct STGKGridPersistedConfigProjection
   double upper_bound;
   int persisted_level_count;
   long config_epoch;
+  // WP-06D: false means the configuration is committed but no Anchor exists
+  // yet (a post-Mode-Reset anchorless epoch). "identical to the anchor being
+  // 0" is NOT used as the only signal.
+  bool has_anchor;
   // D-06-04 canonical Fixed Lot. Absence is an explicit state, never a
   // default Lot value. "fixed_lot_migration_key" is "-" when the Lot came
   // from a later Initial Bootstrap instead of a legacy migration.
   bool has_fixed_lot;
   double fixed_lot;
   string fixed_lot_migration_key;
+};
+
+// Read-only projection of a durable, not yet committed Mode Reset intent.
+struct STGKGridPendingModeResetProjection
+{
+  bool present;
+  string reset_key;
+  long source_epoch;
+  ENUM_TGK_GRID_MODE target_mode;
+  double target_grid_step;
+  double target_lower_bound;
+  double target_upper_bound;
 };
 
 enum ENUM_TGK_GRID_MAPPING_RECOVERY_STATUS
@@ -358,6 +395,18 @@ private:
   bool m_has_fixed_lot;
   double m_fixed_lot;
   string m_fixed_lot_migration_key;
+  // WP-06D canonical Mode Reset projection. The pending target is durable
+  // intent only; it never changes the committed configuration until the
+  // MODE_RESET_COMMITTED record is applied.
+  bool m_has_anchor;
+  string m_last_mode_reset_key;
+  bool m_pending_mode_reset;
+  string m_pending_reset_key;
+  long m_pending_source_epoch;
+  string m_pending_mode;
+  double m_pending_grid_step;
+  double m_pending_lower_bound;
+  double m_pending_upper_bound;
   bool m_initialized;
   bool m_failed;
   ENUM_TGK_GRID_MAPPING_RECOVERY_STATUS m_recovery_status;
@@ -1052,15 +1101,17 @@ private:
     if(field_count <= 0)
       return false;
 
+    bool is_typed_v5 =
+      fields[0] == TGK_GRID_MAPPING_INITIAL_ENTRY_POST_RESET_PAYLOAD_VERSION;
     bool is_typed_v4 =
       fields[0] == TGK_GRID_MAPPING_INITIAL_ENTRY_PAYLOAD_VERSION;
     bool is_typed_v3 =
       fields[0] == TGK_GRID_MAPPING_ENTRY_INTENT_PAYLOAD_VERSION;
     bool is_typed_v2 =
       fields[0] == TGK_GRID_MAPPING_ENTRY_INTENT_LEGACY_TYPED_PAYLOAD_VERSION;
-    bool is_typed = is_typed_v4 || is_typed_v3 || is_typed_v2;
+    bool is_typed = is_typed_v4 || is_typed_v5 || is_typed_v3 || is_typed_v2;
     if((!is_typed && !SplitPayload(payload, fields, 10)) ||
-       (is_typed_v4 &&
+       ((is_typed_v4 || is_typed_v5) &&
         (field_count != 17 || fields[1] != "ENTRY_INTENT")) ||
        (is_typed_v3 &&
         (field_count != 13 || fields[1] != "ENTRY_INTENT")) ||
@@ -1097,7 +1148,7 @@ private:
       config_epoch = 0;
 
     long request_time_ms = 0;
-    if((is_typed_v3 || is_typed_v4) &&
+    if((is_typed_v3 || is_typed_v4 || is_typed_v5) &&
        (!ParsePositiveLong(fields[offset + 10], request_time_ms) ||
         request_time_ms <= 0))
       return false;
@@ -1110,7 +1161,7 @@ private:
     double initial_upper_bound = 0.0;
     double initial_grid_step = 0.0;
     double initial_fixed_lot = 0.0;
-    if(is_typed_v4)
+    if(is_typed_v4 || is_typed_v5)
     {
       if(!IsNumberString(fields[offset + 11], false) ||
          !IsNumberString(fields[offset + 12], false) ||
@@ -1148,22 +1199,48 @@ private:
     bool is_initial = request_type ==
       TGK_GRID_MAPPING_REQUEST_TYPE_INITIAL_ENTRY;
 
-    // Payload v4 exists only for the pre-configuration Initial Intent.
+    // Payload v4 exists only for the pre-configuration Initial Intent;
+    // payload v5 exists only for the POST_RESET Initial Intent.
     if(is_typed_v4 && !is_initial)
+      return false;
+    if(is_typed_v5 && !is_initial)
       return false;
 
     if(is_initial)
     {
-      // Initial Intent is pre-configuration: it must not carry or require a
-      // normal Config Epoch, and WP-06B never creates one.
-      if(config_epoch != 0 || fields[offset + 7] != "0")
-        return false;
       if(fields[offset + 4] != "ANCHOR" || level_index != -1)
         return false;
 
-      // A pre-configuration Initial Intent is legal only while the instance
-      // still owns no canonical configuration, Position, Deal or Request.
-      if(m_config_epoch != TGK_GRID_MAPPING_PRE_CONFIG_EPOCH ||
+      if(is_typed_v5)
+      {
+        // POST_RESET Intent: legal only against the committed anchorless
+        // canonical epoch, and its configuration must be the canonical one.
+        if(config_epoch != m_config_epoch ||
+           m_config_epoch <= 0 ||
+           m_has_anchor ||
+           m_level_count != 0 ||
+           !m_has_fixed_lot ||
+           mode != m_mode)
+          return false;
+
+        if(MathAbs(initial_lower_bound - m_lower_bound) > 0.00000001 ||
+           MathAbs(initial_upper_bound - m_upper_bound) > 0.00000001 ||
+           MathAbs(initial_grid_step - m_grid_step) > 0.00000001 ||
+           MathAbs(initial_fixed_lot - m_fixed_lot) > 0.00000001)
+          return false;
+      }
+      else
+      {
+        // Initial Intent is pre-configuration: it must not carry or require a
+        // normal Config Epoch, and WP-06B never creates one.
+        if(config_epoch != 0 || fields[offset + 7] != "0")
+          return false;
+      }
+
+      // An Initial Intent is legal only while the instance owns no Position,
+      // Deal or Request; POST_RESET additionally owns no Anchor or geometry.
+      if((!is_typed_v5 &&
+          m_config_epoch != TGK_GRID_MAPPING_PRE_CONFIG_EPOCH) ||
          ArraySize(m_levels) != 0 ||
          ArraySize(m_positions) != 0 ||
          ArraySize(m_deals) != 0)
@@ -1947,12 +2024,18 @@ private:
     if(ArraySize(m_positions) > 0 || HasUnresolvedRequestInternal())
       return false;
 
+    // A pending Mode Reset owns the next configuration transition. A Step
+    // Reset can never interleave with it.
+    if(m_pending_mode_reset)
+      return false;
+
     ArrayResize(m_levels, 0);
     ArrayResize(m_deals, 0);
     ArrayResize(m_requests, 0);
 
     // The committed configuration transition never clears or replaces an
     // already migrated Fixed Lot projection (D-06-04).
+    m_has_anchor = true;
     m_config_epoch = config_epoch;
     m_mode = fields[3];
     m_grid_step = grid_step;
@@ -2220,10 +2303,21 @@ private:
        !IsDecimalString(fields[3]))
       return false;
 
-    // Clearing an Initial attempt must never coexist with canonical state.
-    if(m_config_epoch != TGK_GRID_MAPPING_PRE_CONFIG_EPOCH ||
-       ArraySize(m_levels) != 0 ||
-       ArraySize(m_positions) != 0)
+    // Clearing an Initial attempt must never coexist with canonical geometry.
+    // A FRESH attempt is pre-configuration; a POST_RESET attempt belongs to the
+    // committed anchorless epoch and clears without advancing it.
+    if(m_config_epoch > 0)
+    {
+      if(m_has_anchor ||
+         m_level_count != 0 ||
+         ArraySize(m_levels) != 0 ||
+         m_requests[request_index].config_epoch != m_config_epoch)
+        return false;
+    }
+    else if(m_config_epoch != TGK_GRID_MAPPING_PRE_CONFIG_EPOCH)
+      return false;
+
+    if(ArraySize(m_positions) != 0)
       return false;
 
     for(int i = 0; i < ArraySize(m_deals); i++)
@@ -2491,6 +2585,7 @@ private:
     m_positions[0] = published_positions[0];
 
     m_anchor_state = TGK_GRID_LEVEL_ACTIVE;
+    m_has_anchor = true;
     m_requests[request_index].unresolved = false;
 
     m_config_epoch = config_epoch;
@@ -2505,6 +2600,415 @@ private:
     m_has_fixed_lot = true;
     m_fixed_lot = normalized_lot;
     m_fixed_lot_migration_key = TGK_GRID_FIXED_LOT_ABSENT_TOKEN;
+    return true;
+  }
+
+  // WP-06D record type 10. Payload:
+  // v1|MODE_RESET_REQUESTED|<from_epoch>|<reset_key>|<target_mode>|<target_step>|<target_lower>|<target_upper>|<instance_id>
+  //
+  // The record creates durable intent only. The committed configuration, the
+  // Anchor and the Config Epoch are unchanged until type 11 is applied.
+  bool ApplyModeResetRequested(string payload)
+  {
+    string fields[];
+    if(StringSplit(payload, '|', fields) != 9 ||
+       fields[0] != TGK_GRID_MAPPING_MODE_RESET_PAYLOAD_VERSION ||
+       fields[1] != TGK_GRID_MAPPING_MODE_RESET_REQUESTED_TOKEN)
+      return false;
+
+    long from_epoch = 0;
+    double target_step = 0.0;
+    double target_lower = 0.0;
+    double target_upper = 0.0;
+    if(!ParsePositiveLong(fields[2], from_epoch) ||
+       !IsToken(fields[3]) ||
+       (fields[4] != "BUY" && fields[4] != "SELL") ||
+       !IsNumberString(fields[5], false) ||
+       !IsNumberString(fields[6], false) ||
+       !IsNumberString(fields[7], false) ||
+       fields[8] != m_instance_id)
+      return false;
+
+    target_step = StringToDouble(fields[5]);
+    target_lower = StringToDouble(fields[6]);
+    target_upper = StringToDouble(fields[7]);
+
+    // Current state must be an anchored canonical configuration, and only one
+    // Mode Reset may exist at a time.
+    if(!m_has_anchor ||
+       m_level_count <= 1 ||
+       m_config_epoch <= 0 ||
+       from_epoch != m_config_epoch ||
+       m_pending_mode_reset ||
+       HasUnresolvedRequestInternal() ||
+       fields[4] == m_mode)
+      return false;
+
+    if(!MathIsValidNumber(target_step) ||
+       !MathIsValidNumber(target_lower) ||
+       !MathIsValidNumber(target_upper) ||
+       target_step <= 0.0 ||
+       target_lower <= 0.0 ||
+       target_upper <= 0.0 ||
+       target_lower >= target_upper ||
+       target_upper - target_lower < target_step)
+      return false;
+
+    m_pending_mode_reset = true;
+    m_pending_reset_key = fields[3];
+    m_pending_source_epoch = from_epoch;
+    m_pending_mode = fields[4];
+    m_pending_grid_step = target_step;
+    m_pending_lower_bound = target_lower;
+    m_pending_upper_bound = target_upper;
+    return true;
+  }
+
+  // WP-06D record type 11. Payload:
+  // v1|MODE_RESET_COMMITTED|<from_epoch>|<to_epoch>|<reset_key>|<target_mode>|<target_step>|<target_lower>|<target_upper>|<instance_id>
+  //
+  // The configuration transition is all-or-nothing: Mode, Step, Lower and
+  // Upper change together, FixedLot stays unchanged, the Config Epoch advances
+  // exactly once and the projection becomes anchorless.
+  bool ApplyModeResetCommitted(string payload)
+  {
+    string fields[];
+    if(StringSplit(payload, '|', fields) != 10 ||
+       fields[0] != TGK_GRID_MAPPING_MODE_RESET_PAYLOAD_VERSION ||
+       fields[1] != TGK_GRID_MAPPING_MODE_RESET_COMMITTED_TOKEN)
+      return false;
+
+    long from_epoch = 0;
+    long to_epoch = 0;
+    double target_step = 0.0;
+    double target_lower = 0.0;
+    double target_upper = 0.0;
+    if(!ParsePositiveLong(fields[2], from_epoch) ||
+       !ParsePositiveLong(fields[3], to_epoch) ||
+       !IsToken(fields[4]) ||
+       (fields[5] != "BUY" && fields[5] != "SELL") ||
+       !IsNumberString(fields[6], false) ||
+       !IsNumberString(fields[7], false) ||
+       !IsNumberString(fields[8], false) ||
+       fields[9] != m_instance_id)
+      return false;
+
+    target_step = StringToDouble(fields[6]);
+    target_lower = StringToDouble(fields[7]);
+    target_upper = StringToDouble(fields[8]);
+
+    if(!m_pending_mode_reset ||
+       from_epoch != m_pending_source_epoch ||
+       from_epoch != m_config_epoch ||
+       to_epoch != from_epoch + 1 ||
+       fields[4] != m_pending_reset_key ||
+       fields[5] != m_pending_mode ||
+       MathAbs(target_step - m_pending_grid_step) > 0.00000001 ||
+       MathAbs(target_lower - m_pending_lower_bound) > 0.00000001 ||
+       MathAbs(target_upper - m_pending_upper_bound) > 0.00000001 ||
+       fields[5] == m_mode)
+      return false;
+
+    // Flat proof is a Canonical precondition: no Mapping, Request or Deal may
+    // remain. The Orchestrator proves broker flatness separately.
+    if(ArraySize(m_positions) != 0 ||
+       ArraySize(m_requests) != 0 ||
+       ArraySize(m_deals) != 0 ||
+       !m_has_fixed_lot)
+      return false;
+
+    if(!MathIsValidNumber(target_step) ||
+       !MathIsValidNumber(target_lower) ||
+       !MathIsValidNumber(target_upper) ||
+       target_step <= 0.0 ||
+       target_lower <= 0.0 ||
+       target_upper <= 0.0 ||
+       target_lower >= target_upper ||
+       target_upper - target_lower < target_step)
+      return false;
+
+    ArrayResize(m_levels, 0);
+    ArrayResize(m_positions, 0);
+    ArrayResize(m_requests, 0);
+    ArrayResize(m_deals, 0);
+
+    m_config_epoch = to_epoch;
+    m_mode = fields[5];
+    m_grid_step = target_step;
+    m_lower_bound = target_lower;
+    m_upper_bound = target_upper;
+    m_anchor_price = 0.0;
+    m_level_count = 0;
+    m_lower_level_count = 0;
+    m_upper_level_count = 0;
+    m_has_anchor = false;
+    m_anchor_state = TGK_GRID_LEVEL_READY;
+
+    m_last_mode_reset_key = fields[4];
+    m_pending_mode_reset = false;
+    m_pending_reset_key = "";
+    m_pending_source_epoch = 0;
+    m_pending_mode = "";
+    m_pending_grid_step = 0.0;
+    m_pending_lower_bound = 0.0;
+    m_pending_upper_bound = 0.0;
+    return true;
+  }
+
+  // WP-06D record type 12. Payload (same field order as INITIAL_BOOTSTRAP):
+  // v1|ANCHOR_BOOTSTRAP|<request_id>|<symbol>|<magic>|<mode>|<lower>|<upper>|<step>|<lot>|<anchor>|<level_count>|<order_ticket>|<position_identifier>|<position_ticket>|<deal_count>|<agg_volume>|<vwap>|<config_epoch>|<instance_id>
+  //
+  // Unlike INITIAL_BOOTSTRAP this record never advances the Config Epoch: it
+  // attaches the actual fill Anchor and geometry to the committed anchorless
+  // epoch produced by MODE_RESET_COMMITTED.
+  bool ApplyAnchorBootstrap(string payload)
+  {
+    string fields[];
+    if(StringSplit(payload, '|', fields) != 20 ||
+       fields[0] != TGK_GRID_MAPPING_ANCHOR_BOOTSTRAP_PAYLOAD_VERSION ||
+       fields[1] != TGK_GRID_MAPPING_ANCHOR_BOOTSTRAP_TOKEN)
+      return false;
+
+    long magic = 0;
+    long config_epoch = 0;
+    long level_count = 0;
+    int deal_count = 0;
+    double lower_bound = 0.0;
+    double upper_bound = 0.0;
+    double grid_step = 0.0;
+    double captured_lot = 0.0;
+    double anchor = 0.0;
+    double aggregate_volume = 0.0;
+    double vwap = 0.0;
+
+    if(!IsToken(fields[2]) ||
+       fields[3] != m_symbol ||
+       !ParseMagic(fields[4], magic) ||
+       magic != m_magic_number ||
+       (fields[5] != "BUY" && fields[5] != "SELL") ||
+       !IsNumberString(fields[6], false) ||
+       !IsNumberString(fields[7], false) ||
+       !IsNumberString(fields[8], false) ||
+       !IsNumberString(fields[9], false) ||
+       !IsNumberString(fields[10], false) ||
+       !ParsePositiveLong(fields[11], level_count) ||
+       !IsDecimalString(fields[12]) ||
+       !IsDecimalString(fields[13]) ||
+       !IsDecimalString(fields[14]) ||
+       !ParseSignedInteger(fields[15], deal_count) ||
+       !IsNumberString(fields[16], false) ||
+       !IsNumberString(fields[17], false) ||
+       !ParsePositiveLong(fields[18], config_epoch) ||
+       fields[19] != m_instance_id)
+      return false;
+
+    lower_bound = StringToDouble(fields[6]);
+    upper_bound = StringToDouble(fields[7]);
+    grid_step = StringToDouble(fields[8]);
+    captured_lot = StringToDouble(fields[9]);
+    anchor = StringToDouble(fields[10]);
+    aggregate_volume = StringToDouble(fields[16]);
+    vwap = StringToDouble(fields[17]);
+
+    int volume_digits = 0;
+    double normalized_lot = 0.0;
+    if(!MathIsValidNumber(lower_bound) ||
+       !MathIsValidNumber(upper_bound) ||
+       !MathIsValidNumber(grid_step) ||
+       !MathIsValidNumber(anchor) ||
+       !MathIsValidNumber(aggregate_volume) ||
+       !MathIsValidNumber(vwap) ||
+       lower_bound <= 0.0 ||
+       upper_bound <= 0.0 ||
+       lower_bound >= upper_bound ||
+       grid_step <= 0.0 ||
+       upper_bound - lower_bound < grid_step ||
+       anchor <= 0.0 ||
+       deal_count <= 0 ||
+       aggregate_volume <= 0.0 ||
+       vwap <= 0.0 ||
+       !TGKGridNormalizeFixedLot(
+         m_symbol,
+         captured_lot,
+         normalized_lot,
+         volume_digits) ||
+       DoubleToString(normalized_lot, volume_digits) != fields[9])
+      return false;
+
+    // The record attaches to the current committed anchorless epoch only.
+    if(config_epoch != m_config_epoch ||
+       m_config_epoch <= 0 ||
+       m_has_anchor ||
+       m_level_count != 0 ||
+       ArraySize(m_levels) != 0 ||
+       ArraySize(m_positions) != 0 ||
+       ArraySize(m_requests) != 1 ||
+       !m_has_fixed_lot)
+      return false;
+
+    // The configuration must be exactly the committed canonical projection,
+    // never a value re-read from Inputs.
+    if(fields[5] != m_mode ||
+       MathAbs(lower_bound - m_lower_bound) > 0.00000001 ||
+       MathAbs(upper_bound - m_upper_bound) > 0.00000001 ||
+       MathAbs(grid_step - m_grid_step) > 0.00000001 ||
+       MathAbs(normalized_lot - m_fixed_lot) > 0.00000001)
+      return false;
+
+    int request_index = FindRequest(fields[2]);
+    if(request_index < 0 ||
+       request_index != ArraySize(m_requests) - 1 ||
+       m_requests[request_index].request_type !=
+         TGK_GRID_MAPPING_REQUEST_TYPE_INITIAL_ENTRY ||
+       m_requests[request_index].target_kind != "ANCHOR" ||
+       m_requests[request_index].config_epoch != m_config_epoch ||
+       !m_requests[request_index].has_initial_config ||
+       !m_requests[request_index].has_execution_result ||
+       !IsAcceptedOutcome(m_requests[request_index].execution_outcome) ||
+       !m_requests[request_index].order_finalized ||
+       m_requests[request_index].no_fill ||
+       m_requests[request_index].order_ticket != fields[12] ||
+       m_requests[request_index].final_position_identifier != fields[13] ||
+       m_requests[request_index].final_deal_count != deal_count ||
+       !IsVolumeEqual(
+         m_requests[request_index].final_volume,
+         aggregate_volume) ||
+       MathAbs(m_requests[request_index].final_vwap - vwap) >
+         0.000001 * (1.0 + MathAbs(vwap)))
+      return false;
+
+    if(MathAbs(m_requests[request_index].initial_lower_bound - lower_bound) >
+         0.00000001 ||
+       MathAbs(m_requests[request_index].initial_upper_bound - upper_bound) >
+         0.00000001 ||
+       MathAbs(m_requests[request_index].initial_grid_step - grid_step) >
+         0.00000001 ||
+       MathAbs(m_requests[request_index].initial_fixed_lot - normalized_lot) >
+         0.00000001 ||
+       !IsVolumeEqual(
+         m_requests[request_index].requested_volume,
+         normalized_lot))
+      return false;
+
+    // The Anchor is the actual fill: normalized Deal VWAP, never a quote.
+    double tick_size = SymbolInfoDouble(m_symbol, SYMBOL_TRADE_TICK_SIZE);
+    if(!MathIsValidNumber(tick_size) ||
+       tick_size <= 0.0 ||
+       MathAbs(anchor - vwap) > tick_size * 0.5 + 0.0000000001)
+      return false;
+
+    if(anchor < lower_bound || anchor > upper_bound)
+      return false;
+
+    int lower_level_count = 0;
+    int upper_level_count = 0;
+    int computed_level_count = 0;
+    if(!ComputeLevelCounts(
+      lower_bound,
+      upper_bound,
+      anchor,
+      grid_step,
+      lower_level_count,
+      upper_level_count,
+      computed_level_count) ||
+       computed_level_count != level_count ||
+       level_count <= 1)
+      return false;
+
+    int level_state_count = (int)level_count - 1;
+    double prices[];
+    if(!TGKGridBuildLevelPrices(
+      anchor,
+      grid_step,
+      lower_bound,
+      upper_bound,
+      level_state_count,
+      prices) ||
+       ArraySize(prices) != level_state_count)
+      return false;
+
+    ENUM_TGK_GRID_MODE mode = fields[5] == "BUY"
+                             ? TGK_GRID_MODE_BUY
+                             : TGK_GRID_MODE_SELL;
+    ENUM_TGK_GRID_LEVEL_STATE level_states[];
+    if(ArrayResize(level_states, level_state_count) != level_state_count)
+      return false;
+    for(int index = 0; index < level_state_count; index++)
+      level_states[index] = TGKGridInitialLevelState(
+        mode,
+        prices[index],
+        anchor);
+
+    int matching_deals = 0;
+    double deal_volume = 0.0;
+    double priced_volume = 0.0;
+    for(int index = 0; index < ArraySize(m_deals); index++)
+    {
+      if(m_deals[index].request_id != fields[2])
+        continue;
+      if(!m_deals[index].has_full_evidence ||
+         m_deals[index].order_ticket != fields[12] ||
+         m_deals[index].position_identifier != fields[13])
+        return false;
+      matching_deals++;
+      deal_volume += m_deals[index].volume;
+      priced_volume += m_deals[index].volume * m_deals[index].price;
+    }
+    if(matching_deals != deal_count ||
+       !IsVolumeEqual(deal_volume, aggregate_volume) ||
+       deal_volume <= 0.0)
+      return false;
+
+    double recomputed_vwap = priced_volume / deal_volume;
+    if(MathAbs(recomputed_vwap - vwap) > 0.000001 * (1.0 + MathAbs(vwap)))
+      return false;
+
+    if(FindPositionByIdentifier(fields[13]) >= 0 ||
+       FindPositionByTicket(fields[14]) >= 0 ||
+       FindPositionByTarget("ANCHOR", -1) >= 0)
+      return false;
+
+    STGKGridMappingLevelState published_levels[];
+    STGKGridMappingPositionState published_position;
+    if(ArrayResize(published_levels, level_state_count) != level_state_count)
+      return false;
+
+    for(int index = 0; index < level_state_count; index++)
+    {
+      published_levels[index].config_epoch = m_config_epoch;
+      published_levels[index].level_index = index;
+      published_levels[index].state = level_states[index];
+    }
+
+    published_position.request_id = fields[2];
+    published_position.symbol = m_symbol;
+    published_position.magic_number = m_magic_number;
+    published_position.target_kind = "ANCHOR";
+    published_position.level_index = -1;
+    published_position.position_identifier = fields[13];
+    published_position.position_ticket = fields[14];
+    published_position.volume = aggregate_volume;
+    published_position.config_epoch = m_config_epoch;
+
+    if(ArrayResize(m_levels, level_state_count) != level_state_count)
+      return false;
+    if(ArrayResize(m_positions, 1) != 1)
+    {
+      ArrayResize(m_levels, 0);
+      return false;
+    }
+
+    for(int index = 0; index < level_state_count; index++)
+      m_levels[index] = published_levels[index];
+    m_positions[0] = published_position;
+
+    m_anchor_state = TGK_GRID_LEVEL_ACTIVE;
+    m_anchor_price = anchor;
+    m_level_count = (int)level_count;
+    m_lower_level_count = lower_level_count;
+    m_upper_level_count = upper_level_count;
+    m_has_anchor = true;
+    m_requests[request_index].unresolved = false;
     return true;
   }
 
@@ -2543,6 +3047,15 @@ private:
       case TGK_GRID_MAPPING_RECORD_INITIAL_BOOTSTRAP:
         applied = ApplyInitialBootstrap(record.payload);
         break;
+      case TGK_GRID_MAPPING_RECORD_MODE_RESET_REQUESTED:
+        applied = ApplyModeResetRequested(record.payload);
+        break;
+      case TGK_GRID_MAPPING_RECORD_MODE_RESET_COMMITTED:
+        applied = ApplyModeResetCommitted(record.payload);
+        break;
+      case TGK_GRID_MAPPING_RECORD_ANCHOR_BOOTSTRAP:
+        applied = ApplyAnchorBootstrap(record.payload);
+        break;
       default:
         return false;
     }
@@ -2572,6 +3085,15 @@ public:
     m_has_fixed_lot = false;
     m_fixed_lot = 0.0;
     m_fixed_lot_migration_key = "";
+    m_has_anchor = false;
+    m_last_mode_reset_key = "";
+    m_pending_mode_reset = false;
+    m_pending_reset_key = "";
+    m_pending_source_epoch = 0;
+    m_pending_mode = "";
+    m_pending_grid_step = 0.0;
+    m_pending_lower_bound = 0.0;
+    m_pending_upper_bound = 0.0;
     m_initialized = false;
     m_failed = false;
     m_recovery_status = TGK_GRID_MAPPING_STATUS_NORMAL;
@@ -2607,6 +3129,15 @@ public:
     m_has_fixed_lot = false;
     m_fixed_lot = 0.0;
     m_fixed_lot_migration_key = "";
+    m_has_anchor = false;
+    m_last_mode_reset_key = "";
+    m_pending_mode_reset = false;
+    m_pending_reset_key = "";
+    m_pending_source_epoch = 0;
+    m_pending_mode = "";
+    m_pending_grid_step = 0.0;
+    m_pending_lower_bound = 0.0;
+    m_pending_upper_bound = 0.0;
     m_failed = false;
     m_recovery_status = TGK_GRID_MAPPING_STATUS_NORMAL;
     m_restore_failure_injected = false;
@@ -2658,7 +3189,11 @@ public:
        position_count > TGK_GRID_MAPPING_MAX_POSITIONS ||
        level_state_count > TGK_GRID_MAPPING_MAX_LEVELS - 1 ||
        m_level_count > TGK_GRID_MAPPING_MAX_LEVELS ||
-       (m_config_epoch > 0 && level_state_count != m_level_count - 1) ||
+       (m_config_epoch > 0 && m_has_anchor &&
+        level_state_count != m_level_count - 1) ||
+       (m_config_epoch > 0 && !m_has_anchor &&
+        (level_state_count != 0 || m_level_count != 0 ||
+         ArraySize(m_positions) != 0)) ||
        (m_config_epoch == 0 && level_state_count != 0))
       return false;
 
@@ -2684,9 +3219,23 @@ public:
     }
 
     string mode = m_mode == "" ? "-" : m_mode;
+    string last_reset_key = m_last_mode_reset_key == ""
+                            ? "-"
+                            : m_last_mode_reset_key;
+    string pending_key = m_pending_mode_reset ? m_pending_reset_key : "-";
+    string pending_mode = m_pending_mode_reset ? m_pending_mode : "-";
+    string pending_step = m_pending_mode_reset
+                          ? DoubleToString(m_pending_grid_step, 16)
+                          : "0";
+    string pending_lower = m_pending_mode_reset
+                           ? DoubleToString(m_pending_lower_bound, 16)
+                           : "0";
+    string pending_upper = m_pending_mode_reset
+                           ? DoubleToString(m_pending_upper_bound, 16)
+                           : "0";
     payload = StringFormat(
-      "%s|STATE|%s|%I64d|%s|%I64d|%I64d|%s|%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s",
-      TGK_GRID_MAPPING_STATE_INITIAL_PAYLOAD_VERSION,
+      "%s|STATE|%s|%I64d|%s|%I64d|%I64d|%s|%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d|%s|%d|%s|%I64d|%s|%s|%s|%s",
+      TGK_GRID_MAPPING_STATE_MODE_RESET_PAYLOAD_VERSION,
       m_symbol,
       m_magic_number,
       m_instance_id,
@@ -2705,7 +3254,16 @@ public:
       (int)TGKGridNormalizeLevelState(m_anchor_state),
       m_has_fixed_lot ? 1 : 0,
       fixed_lot_text,
-      migration_key_text);
+      migration_key_text,
+      m_has_anchor ? 1 : 0,
+      last_reset_key,
+      m_pending_mode_reset ? 1 : 0,
+      pending_key,
+      m_pending_source_epoch,
+      pending_mode,
+      pending_step,
+      pending_lower,
+      pending_upper);
 
     for(int i = 0; i < request_count; i++)
     {
@@ -2862,7 +3420,10 @@ public:
     // Fixed Lot; STATE v3 adds Deal Association v2 and finalization evidence;
     // STATE v4 adds Request time and retained post-Mapping Deal evidence;
     // STATE v5 adds the Initial Intent request-time configuration.
+    bool has_mode_reset_payload =
+      fields[0] == TGK_GRID_MAPPING_STATE_MODE_RESET_PAYLOAD_VERSION;
     bool has_initial_config_payload =
+      has_mode_reset_payload ||
       fields[0] == TGK_GRID_MAPPING_STATE_INITIAL_PAYLOAD_VERSION;
     bool has_request_time_payload =
       has_initial_config_payload ||
@@ -2873,7 +3434,9 @@ public:
     bool has_fixed_lot_header = is_deal_v2_payload ||
                                 fields[0] ==
                                   TGK_GRID_MAPPING_STATE_FIXED_LOT_PAYLOAD_VERSION;
-    int header_count = has_fixed_lot_header ? 21 : 18;
+    int header_count = has_mode_reset_payload
+                       ? 30
+                       : (has_fixed_lot_header ? 21 : 18);
     if(!has_fixed_lot_header &&
        fields[0] != TGK_GRID_MAPPING_STATE_LEGACY_PAYLOAD_VERSION)
       return false;
@@ -2973,6 +3536,71 @@ public:
         return false;
     }
 
+    // STATE v6 adds the Anchor presence flag, the last committed reset key and
+    // the complete pending Mode Reset target. Legacy STATE infers has_anchor
+    // from a positive Anchor and cannot describe a pending reset.
+    bool snapshot_has_anchor = false;
+    string snapshot_last_reset_key = "";
+    bool snapshot_pending_mode_reset = false;
+    string snapshot_pending_reset_key = "";
+    long snapshot_pending_source_epoch = 0;
+    string snapshot_pending_mode = "";
+    double snapshot_pending_step = 0.0;
+    double snapshot_pending_lower = 0.0;
+    double snapshot_pending_upper = 0.0;
+    if(has_mode_reset_payload)
+    {
+      if(!IsBooleanToken(fields[21]) ||
+         !IsBooleanToken(fields[23]) ||
+         !IsDecimalString(fields[25], true))
+        return false;
+
+      snapshot_has_anchor = fields[21] == "1";
+      snapshot_last_reset_key = fields[22] == "-" ? "" : fields[22];
+      snapshot_pending_mode_reset = fields[23] == "1";
+      snapshot_pending_reset_key = fields[24] == "-" ? "" : fields[24];
+      snapshot_pending_mode = fields[26] == "-" ? "" : fields[26];
+      snapshot_pending_source_epoch = StringToInteger(fields[25]);
+      snapshot_pending_step = StringToDouble(fields[27]);
+      snapshot_pending_lower = StringToDouble(fields[28]);
+      snapshot_pending_upper = StringToDouble(fields[29]);
+
+      if(StringFormat("%I64d", snapshot_pending_source_epoch) != fields[25] ||
+         !IsNumberString(fields[27], false) ||
+         !IsNumberString(fields[28], false) ||
+         !IsNumberString(fields[29], false))
+        return false;
+
+      if(snapshot_last_reset_key != "" &&
+         !IsToken(snapshot_last_reset_key))
+        return false;
+
+      if(snapshot_pending_mode_reset)
+      {
+        if(!IsToken(snapshot_pending_reset_key) ||
+           (snapshot_pending_mode != "BUY" &&
+            snapshot_pending_mode != "SELL") ||
+           snapshot_pending_source_epoch <= 0 ||
+           snapshot_pending_source_epoch != config_epoch ||
+           !MathIsValidNumber(snapshot_pending_step) ||
+           !MathIsValidNumber(snapshot_pending_lower) ||
+           !MathIsValidNumber(snapshot_pending_upper) ||
+           snapshot_pending_step <= 0.0 ||
+           snapshot_pending_lower <= 0.0 ||
+           snapshot_pending_upper <= snapshot_pending_lower ||
+           snapshot_pending_upper - snapshot_pending_lower <
+             snapshot_pending_step)
+          return false;
+      }
+      else if(snapshot_pending_reset_key != "" ||
+              snapshot_pending_mode != "" ||
+              snapshot_pending_source_epoch != 0 ||
+              snapshot_pending_step != 0.0 ||
+              snapshot_pending_lower != 0.0 ||
+              snapshot_pending_upper != 0.0)
+        return false;
+    }
+
     double grid_step = 0.0;
     double lower_bound = 0.0;
     double upper_bound = 0.0;
@@ -2993,6 +3621,13 @@ public:
        !MathIsValidNumber(anchor_price))
       return false;
 
+    // Legacy STATE has no Anchor flag: a positive Anchor is the only anchor
+    // evidence it can carry. This must be established before the shape gates
+    // below, which use the flag to tell an anchorless committed epoch from a
+    // fully anchored one.
+    if(!has_mode_reset_payload)
+      snapshot_has_anchor = anchor_price > 0.0;
+
     string mode = fields[7] == "-" ? "" : fields[7];
     int snapshot_lower_level_count = 0;
     int snapshot_upper_level_count = 0;
@@ -3011,8 +3646,28 @@ public:
          anchor_price != 0.0)
         return false;
     }
-    else if((mode != "BUY" && mode != "SELL") ||
-            !ComputeLevelCounts(
+    else if(mode != "BUY" && mode != "SELL")
+    {
+      return false;
+    }
+    else if(!snapshot_has_anchor)
+    {
+      // A committed anchorless epoch carries configuration only: no Anchor,
+      // no geometry, no Level state and no Position Mapping.
+      if(anchor_price != 0.0 ||
+         level_count_long != 0 ||
+         level_state_count_long != 0 ||
+         position_count_long != 0 ||
+         !MathIsValidNumber(grid_step) ||
+         !MathIsValidNumber(lower_bound) ||
+         !MathIsValidNumber(upper_bound) ||
+         grid_step <= 0.0 ||
+         lower_bound <= 0.0 ||
+         upper_bound <= lower_bound ||
+         upper_bound - lower_bound < grid_step)
+        return false;
+    }
+    else if(!ComputeLevelCounts(
               lower_bound,
               upper_bound,
               anchor_price,
@@ -3702,6 +4357,15 @@ public:
     m_fixed_lot = snapshot_fixed_lot;
     m_fixed_lot_migration_key = snapshot_migration_key;
     m_anchor_state = snapshot_anchor_state;
+    m_has_anchor = snapshot_has_anchor;
+    m_last_mode_reset_key = snapshot_last_reset_key;
+    m_pending_mode_reset = snapshot_pending_mode_reset;
+    m_pending_reset_key = snapshot_pending_reset_key;
+    m_pending_source_epoch = snapshot_pending_source_epoch;
+    m_pending_mode = snapshot_pending_mode;
+    m_pending_grid_step = snapshot_pending_step;
+    m_pending_lower_bound = snapshot_pending_lower;
+    m_pending_upper_bound = snapshot_pending_upper;
     m_failed = false;
     m_recovery_status = TGK_GRID_MAPPING_STATUS_NORMAL;
     return true;
@@ -3745,6 +4409,65 @@ public:
     record.record_type = record_type;
     record.payload = payload;
     return ApplyRecord(record);
+  }
+
+  // WP-06D: read-only volume-weighted Deal fill projection for one exact
+  // Position Identifier. The broker-side TP target is derived from durable Deal
+  // evidence, never from a request quote, a persisted Ticket or the current
+  // UI Input. It never mutates Deal evidence and never reads Closing Deals.
+  bool TryGetPositionFillProjection(
+    string position_identifier,
+    bool &has_evidence,
+    string &request_id,
+    double &aggregate_volume,
+    double &fill_vwap)
+  {
+    has_evidence = false;
+    request_id = "";
+    aggregate_volume = 0.0;
+    fill_vwap = 0.0;
+
+    if(!IsRuntimeViewHealthy() ||
+       !IsDecimalString(position_identifier))
+      return false;
+
+    int matching_deals = 0;
+    double deal_volume = 0.0;
+    double priced_volume = 0.0;
+
+    for(int index = 0; index < ArraySize(m_deals); index++)
+    {
+      if(m_deals[index].position_identifier != position_identifier)
+        continue;
+
+      if(!m_deals[index].has_full_evidence ||
+         m_deals[index].volume <= 0.0 ||
+         m_deals[index].price <= 0.0)
+        return false;
+
+      if(matching_deals == 0)
+        request_id = m_deals[index].request_id;
+      else if(request_id != m_deals[index].request_id)
+        return false;
+
+      matching_deals++;
+      deal_volume += m_deals[index].volume;
+      priced_volume += m_deals[index].volume * m_deals[index].price;
+    }
+
+    if(matching_deals == 0)
+    {
+      request_id = "";
+      return true;
+    }
+
+    if(deal_volume <= 0.0 || !MathIsValidNumber(priced_volume))
+      return false;
+
+    has_evidence = true;
+    aggregate_volume = deal_volume;
+    fill_vwap = priced_volume / deal_volume;
+    return MathIsValidNumber(fill_vwap) && fill_vwap > 0.0;
   }
 
   // Read-only Deal Association projection. Reconciliation uses it to prove
@@ -3904,6 +4627,7 @@ public:
     config.upper_bound = 0.0;
     config.persisted_level_count = 0;
     config.config_epoch = 0;
+    config.has_anchor = false;
     config.has_fixed_lot = false;
     config.fixed_lot = 0.0;
     config.fixed_lot_migration_key = TGK_GRID_FIXED_LOT_ABSENT_TOKEN;
@@ -3943,6 +4667,7 @@ public:
     config.upper_bound = m_upper_bound;
     config.persisted_level_count = m_level_count;
     config.config_epoch = m_config_epoch;
+    config.has_anchor = m_has_anchor;
     if(m_has_fixed_lot)
     {
       int volume_digits = 0;
@@ -3959,6 +4684,149 @@ public:
       config.fixed_lot = normalized_lot;
       config.fixed_lot_migration_key = m_fixed_lot_migration_key;
     }
+    return true;
+  }
+
+  // WP-06D read-only projection of a committed but anchorless canonical
+  // configuration. "has_config" distinguishes "not anchorless" from an
+  // unhealthy store, so the anchored-only TryGetPersistedConfig() keeps its
+  // exact existing meaning.
+  bool TryGetAnchorlessConfig(
+    STGKGridPersistedConfigProjection &config,
+    bool &has_config)
+  {
+    config.instance_id = "";
+    config.symbol = "";
+    config.magic_number = 0;
+    config.mode = TGK_GRID_MODE_BUY;
+    config.anchor_price = 0.0;
+    config.grid_step = 0.0;
+    config.lower_bound = 0.0;
+    config.upper_bound = 0.0;
+    config.persisted_level_count = 0;
+    config.config_epoch = 0;
+    config.has_anchor = false;
+    config.has_fixed_lot = false;
+    config.fixed_lot = 0.0;
+    config.fixed_lot_migration_key = TGK_GRID_FIXED_LOT_ABSENT_TOKEN;
+    has_config = false;
+
+    if(!IsRuntimeViewHealthy() ||
+       !IsToken(m_instance_id) ||
+       m_symbol == "" ||
+       m_magic_number <= 0)
+      return false;
+
+    if(m_config_epoch <= 0 || m_has_anchor)
+      return true;
+
+    if(m_level_count != 0 ||
+       ArraySize(m_levels) != 0 ||
+       ArraySize(m_positions) != 0 ||
+       m_pending_mode_reset ||
+       !m_has_fixed_lot)
+      return false;
+
+    ENUM_TGK_GRID_MODE mode;
+    if(m_mode == "BUY")
+      mode = TGK_GRID_MODE_BUY;
+    else if(m_mode == "SELL")
+      mode = TGK_GRID_MODE_SELL;
+    else
+      return false;
+
+    if(!MathIsValidNumber(m_grid_step) ||
+       !MathIsValidNumber(m_lower_bound) ||
+       !MathIsValidNumber(m_upper_bound) ||
+       m_grid_step <= 0.0 ||
+       m_lower_bound <= 0.0 ||
+       m_upper_bound <= m_lower_bound ||
+       m_upper_bound - m_lower_bound < m_grid_step)
+      return false;
+
+    int volume_digits = 0;
+    double normalized_lot = 0.0;
+    if(!TGKGridNormalizeFixedLot(
+      m_symbol,
+      m_fixed_lot,
+      normalized_lot,
+      volume_digits) ||
+       !IsToken(m_fixed_lot_migration_key))
+      return false;
+
+    config.instance_id = m_instance_id;
+    config.symbol = m_symbol;
+    config.magic_number = m_magic_number;
+    config.mode = mode;
+    config.anchor_price = 0.0;
+    config.grid_step = m_grid_step;
+    config.lower_bound = m_lower_bound;
+    config.upper_bound = m_upper_bound;
+    config.persisted_level_count = 0;
+    config.config_epoch = m_config_epoch;
+    config.has_anchor = false;
+    config.has_fixed_lot = true;
+    config.fixed_lot = normalized_lot;
+    config.fixed_lot_migration_key = m_fixed_lot_migration_key;
+    has_config = true;
+    return true;
+  }
+
+  // True only when the committed canonical history contains a durably applied
+  // Mode Reset. Repair eligibility depends on this evidence.
+  bool HasCommittedModeReset()
+  {
+    return IsRuntimeViewHealthy() &&
+           m_last_mode_reset_key != "" &&
+           IsToken(m_last_mode_reset_key);
+  }
+
+  string LastModeResetKey()
+  {
+    return m_last_mode_reset_key;
+  }
+
+  bool HasAnchor()
+  {
+    return IsRuntimeViewHealthy() && m_has_anchor;
+  }
+
+  // Read-only projection of the durable pending Mode Reset intent. It never
+  // mutates state and never approves a close or a commit.
+  bool TryGetPendingModeReset(
+    bool &has_pending,
+    STGKGridPendingModeResetProjection &projection)
+  {
+    projection.present = false;
+    projection.reset_key = "";
+    projection.source_epoch = 0;
+    projection.target_mode = TGK_GRID_MODE_BUY;
+    projection.target_grid_step = 0.0;
+    projection.target_lower_bound = 0.0;
+    projection.target_upper_bound = 0.0;
+    has_pending = false;
+
+    if(!IsRuntimeViewHealthy())
+      return false;
+
+    if(!m_pending_mode_reset)
+      return true;
+
+    if(!IsToken(m_pending_reset_key) ||
+       (m_pending_mode != "BUY" && m_pending_mode != "SELL") ||
+       m_pending_source_epoch <= 0)
+      return false;
+
+    projection.present = true;
+    projection.reset_key = m_pending_reset_key;
+    projection.source_epoch = m_pending_source_epoch;
+    projection.target_mode = m_pending_mode == "BUY"
+                             ? TGK_GRID_MODE_BUY
+                             : TGK_GRID_MODE_SELL;
+    projection.target_grid_step = m_pending_grid_step;
+    projection.target_lower_bound = m_pending_lower_bound;
+    projection.target_upper_bound = m_pending_upper_bound;
+    has_pending = true;
     return true;
   }
 
@@ -4106,6 +4974,8 @@ public:
     projection.final_vwap = 0.0;
     projection.final_position_identifier = "";
     projection.unresolved = false;
+    projection.config_epoch = 0;
+    projection.post_reset = false;
     has_projection = false;
 
     if(!IsEvidenceViewHealthy())
@@ -4161,6 +5031,8 @@ public:
     projection.final_position_identifier =
       m_requests[found_index].final_position_identifier;
     projection.unresolved = m_requests[found_index].unresolved;
+    projection.config_epoch = m_requests[found_index].config_epoch;
+    projection.post_reset = m_requests[found_index].config_epoch > 0;
     has_projection = true;
     return true;
   }

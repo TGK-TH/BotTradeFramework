@@ -1,6 +1,8 @@
 # WP-06D — Test Plan
 
-สถานะ: Design/Planning complete; D-06-11 และ D-06-12 approved; Product Owner authorized implementation 2026-12-03 and reported fresh no-trade Grid Regression PASS; waiting for Implementer selection
+สถานะ: Product Owner ยืนยัน No-Trade Tests ทุกไฟล์ผ่านหมด (2026-12-08) หลัง remediation R1/R2 และการแก้ durable TP/Reset error state. CTO Formal Code Review รอบ 7 APPROVED สำหรับ Source Code และ No-Trade Test implementation (ดู IMPLEMENTATION_REPORT.md §17). WP-06D ยังไม่ปิด: Strategy Tester acceptance เป็นขั้นแยกและต้องได้รับ Product Owner approval ก่อนส่ง Trade Requests; WP-06E ยังไม่ได้รับอนุญาต
+
+คู่มือ Strategy Tester แบบทีละขั้น: `Docs/EAs/Grid/WorkPackages/WP-06/WP-06D/STRATEGY_TESTER_GUIDE.md` (คู่มือยังไม่ใช่การอนุมัติให้เริ่มส่ง Trade Requests)
 
 ## Preconditions
 - WP-06A/B/C and WP-05A/B/C contracts available.
@@ -30,7 +32,29 @@
 | D-17 | Restart during TP protection error or pending reset | Restore TP/reset attempt counters and pending status from Lifecycle metadata; revalidate exact Identifier and live TP/snapshot before any further attempt; missing/corrupt metadata fails closed |
 | D-18 | Price outside Bounds with owned Position | TP/protection/reset management continues; new entries blocked |
 
-## Strategy Tester Scenarios (separate authorization)
+| D-19 | Mode Reset commit แล้ว Mirror update สำเร็จ | Mirror ตรง Mode/Step/Bounds/FixedLot และไม่มี Anchor ก่อน Initial Entry |
+| D-20 | Crash หลัง Canonical commit ก่อน Mirror update | Startup ซ่อม Mirror จาก Canonical; gate ปิดระหว่างซ่อม; ไม่ส่ง Trade Request |
+| D-21 | Mirror write ล้มเหลวหรือเขียนไม่ครบ | ไม่ยอมรับ Mirror; gate ปิด; retry repair จาก Canonical ได้ |
+| D-22 | Mirror update เสร็จแต่ read-back mismatch | ไม่เปิด Initial Entry; คงสถานะรอซ่อม |
+| D-23 | Mirror identity หรือ FixedLot mismatch | fail closed; ไม่ auto-repair ทับ identity/FixedLot |
+| D-24 | Mirror ถูกต้องตรง Canonical อยู่แล้ว | ไม่เขียนซ้ำโดยไม่จำเป็น; Bootstrap ผ่านได้ |
+
+### Mirror Feasibility Follow-up Tests (MT-1…MT-8)
+
+| ID | Scenario | Expected |
+|---|---|---|
+| MT-1 | Canonical anchored / no committed Mode Reset history + Mirror absent | Fail closed; no automatic repair |
+| MT-2 | Canonical anchorless after valid committed Mode Reset + Mirror absent | (1) Mirror absent จาก valid committed Mode Reset repair origin: Bootstrap ต้องไม่ hydrate geometry และไม่สร้าง POST_RESET Intent ก่อนพิสูจน์ repair; (2) ระหว่าง repair pending หรือล้มเหลว สถานะ/gate คง fail-closed ที่ `WAIT_MIRROR_REPAIR`; (3) หลัง serialized repair สำเร็จและ read-back ยืนยัน Mirror แล้ว Bootstrap จึงไปยัง canonical stage ถัดไป (`WAIT_ANCHOR_BOOTSTRAP` สำหรับ anchorless canonical state); (4) ไม่มี Trade Request |
+| MT-3 | Schema 2 Mirror Bounds/Epoch comparison; Schema 1 legacy read | Schema 2 compares Lower/Upper/Epoch exactly; Schema 1 is readable but cannot prove these fields and is repairable only after valid committed reset |
+| MT-4 | Inject Mirror Save failure | Remain WAIT_MIRROR_REPAIR; all trade workers disabled |
+| MT-5 | Commit marker removed / fields partially written | Treated as ABSENT and repaired from Canonical; partial values never accepted |
+| MT-6 | Repair from Canonical | Canonical epoch/config/mapping/journal remain unchanged |
+| MT-7 | Three or more serialized timer cycles with repair failure | Remain WAIT_MIRROR_REPAIR; zero Trade Requests; retry only through serialized repair path |
+| MT-8 | Schema compatibility | Schema 1 is read by new build; Schema 2 is rejected by old build (fail closed, no downgrade); test isolation cleans its GV namespace |
+| MT-9 | Valid ANCHOR_BOOTSTRAP after Mode Reset | Mirror is refreshed from anchored Canonical; read-back verifies Anchor and all config/identity fields before New Entry Gate opens |
+| MT-10 | Anchor Mirror refresh write/read-back failure | New Position entries remain blocked and retry is serialized; after geometry hydration + WP-05C reconciliation, existing Position TP/protection and close management continue; no new Entry Request |
+
+### Strategy Tester Scenarios (separate authorization)
 - Confirm actual broker-side TP for BUY and SELL Anchor/normal Positions.
 - Confirm TP close + retouch-before-reentry for both directions.
 - Confirm Mode and GridStep reset order and flat proof.

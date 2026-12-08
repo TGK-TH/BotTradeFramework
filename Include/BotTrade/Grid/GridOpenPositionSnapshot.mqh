@@ -7,7 +7,10 @@
 // for trading or closes anything, and it never turns a failed, incomplete or
 // unstable observation into an empty result. A Snapshot is accepted only after
 // two full account scans inside one serialized EA event agree on the complete
-// Owned Position Set.
+// Owned Position Set. Foreign/manual/other-instance Positions are never owned,
+// so their presence does not invalidate an empty Owned projection: a complete,
+// total-stable scan pair whose Owned Set is empty proves this instance is flat
+// (WP-05C Foreign Position flatness).
 
 #define TGK_GRID_OPEN_POSITION_MAX_RECORDS 4096
 #define TGK_GRID_OPEN_POSITION_MAX_ATTEMPTS 3
@@ -38,6 +41,13 @@ struct STGKGridOpenPositionRecord
   // Initial Bootstrap can compare it with the Deal VWAP inside one tick. A
   // reader that cannot observe it reports 0.0 and never a guessed price.
   double price_open;
+  // WP-06D: broker-side protection as currently observed. 0.0 means "no TP"
+  // and "no SL", which is a legitimate observation, so the property must be
+  // read successfully and 0.0 is never used as a failed-read placeholder. The
+  // values are evidence only: the position management layer never derives a
+  // target from them and never treats a stale read as proof of protection.
+  double stop_loss;
+  double take_profit;
 };
 
 // Envelope of one accepted or rejected acquisition. The record set itself is
@@ -105,6 +115,8 @@ public:
     record.magic_number = 0;
     record.volume = 0.0;
     record.price_open = 0.0;
+    record.stop_loss = 0.0;
+    record.take_profit = 0.0;
     return false;
   }
 };
@@ -148,6 +160,8 @@ public:
     record.magic_number = 0;
     record.volume = 0.0;
     record.price_open = 0.0;
+    record.stop_loss = 0.0;
+    record.take_profit = 0.0;
 
     long identifier = 0;
     if(!PositionGetInteger(POSITION_IDENTIFIER, identifier))
@@ -178,6 +192,21 @@ public:
        price_open <= 0.0)
       return false;
 
+    // WP-06D: SL/TP are part of the same scan evidence. Zero is a legal value
+    // (no protection), so only a failed Getter or a non-finite value rejects
+    // the read.
+    double stop_loss = 0.0;
+    if(!PositionGetDouble(POSITION_SL, stop_loss) ||
+       !MathIsValidNumber(stop_loss) ||
+       stop_loss < 0.0)
+      return false;
+
+    double take_profit = 0.0;
+    if(!PositionGetDouble(POSITION_TP, take_profit) ||
+       !MathIsValidNumber(take_profit) ||
+       take_profit < 0.0)
+      return false;
+
     if(identifier <= 0 ||
        ticket_value <= 0 ||
        symbol == "" ||
@@ -192,6 +221,8 @@ public:
     record.magic_number = magic_number;
     record.volume = volume;
     record.price_open = price_open;
+    record.stop_loss = stop_loss;
+    record.take_profit = take_profit;
     return true;
   }
 };
@@ -348,6 +379,10 @@ private:
          right[match].magic_number != left[index].magic_number ||
          MathAbs(right[match].price_open - left[index].price_open) >
            TGK_GRID_OPEN_POSITION_VOLUME_EPSILON ||
+         MathAbs(right[match].stop_loss - left[index].stop_loss) >
+           TGK_GRID_OPEN_POSITION_VOLUME_EPSILON ||
+         MathAbs(right[match].take_profit - left[index].take_profit) >
+           TGK_GRID_OPEN_POSITION_VOLUME_EPSILON ||
          MathAbs(right[match].volume - left[index].volume) >
            TGK_GRID_OPEN_POSITION_VOLUME_EPSILON)
         return false;
@@ -467,18 +502,21 @@ public:
       }
 
       // A Scan pair is Stable only when both full scans observed the same
-      // account membership and the same Owned Position Set. A differing
-      // account total means membership changed while the pair was observed, so
-      // the pair is retried rather than accepted. An empty Owned set is still
-      // accepted only when both scans reported a zero account total.
-      bool totals_match = first_total == second_total;
-      bool empty_with_nonzero_total =
-        ArraySize(first_owned) == 0 &&
-        (first_total != 0 || second_total != 0);
-
-      if(!totals_match ||
-         !SetsMatch(first_owned, second_owned) ||
-         empty_with_nonzero_total)
+      // account total and the same Owned Position Set. A differing account
+      // total means membership changed while the pair was observed, so the
+      // pair is retried rather than accepted.
+      //
+      // An empty Owned Set is a valid flatness proof even while Foreign/manual/
+      // other-instance Positions keep the account total non-zero: those
+      // Positions are never owned, are never adopted or closed here, and the
+      // approved comparison deliberately does not require their details to
+      // match between the scans beyond the full-scan validation already done by
+      // CaptureScan(). The empty result is still never inferred from a scan
+      // failure: both scans must succeed, every enumerated Position must pass
+      // Ticket selection and every required property read, the totals must be
+      // equal, and SetsMatch() must still agree on the (empty) Owned Set.
+      if(first_total != second_total ||
+         !SetsMatch(first_owned, second_owned))
       {
         unstable = true;
         continue;

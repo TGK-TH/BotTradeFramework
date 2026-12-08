@@ -2,13 +2,15 @@
 #define BOTTRADE_GRID_ENTRY_MAPPING_STORAGE_MQH
 // D-06-04 advanced the outer Journal record schema from 1 to 2 for the
 // dedicated Fixed Lot migration record. WP-06B advanced it to 3 for the
-// dedicated ENTRY_ORDER_FINALIZED record. WP-06C.1 advances it to 4 for the
-// dedicated INITIAL_ENTRY_RESOLVED and INITIAL_BOOTSTRAP records. Record type
-// values 1-7 are unchanged and each schema keeps its own allowed range.
-#define TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION 4
+// dedicated ENTRY_ORDER_FINALIZED record. WP-06C.1 advanced it to 4 for the
+// dedicated INITIAL_ENTRY_RESOLVED and INITIAL_BOOTSTRAP records. WP-06D
+// advances it to 5 for the Mode Reset records 10-12. Record type values 1-9
+// are unchanged and each schema keeps its own allowed range.
+#define TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION 5
 #define TGK_GRID_ENTRY_MAPPING_LEGACY_SCHEMA_VERSION 1
 #define TGK_GRID_ENTRY_MAPPING_FIXED_LOT_SCHEMA_VERSION 2
 #define TGK_GRID_ENTRY_MAPPING_DEAL_SCHEMA_VERSION 3
+#define TGK_GRID_ENTRY_MAPPING_INITIAL_SCHEMA_VERSION 4
 
 // Highest record type each schema may carry. A legacy envelope can never
 // smuggle a later schema's record.
@@ -20,8 +22,10 @@ int TGKGridMappingMaxRecordTypeForSchema(long schema_version)
     return 6;
   if(schema_version == TGK_GRID_ENTRY_MAPPING_DEAL_SCHEMA_VERSION)
     return 7;
-  if(schema_version == TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION)
+  if(schema_version == TGK_GRID_ENTRY_MAPPING_INITIAL_SCHEMA_VERSION)
     return 9;
+  if(schema_version == TGK_GRID_ENTRY_MAPPING_SCHEMA_VERSION)
+    return 12;
   return 0;
 }
 
@@ -39,7 +43,14 @@ enum ENUM_TGK_GRID_MAPPING_RECORD_TYPE
   // Initial no-fill attempt; INITIAL_BOOTSTRAP commits the whole pre-
   // configuration to canonical ACTIVE in one record.
   TGK_GRID_MAPPING_RECORD_INITIAL_ENTRY_RESOLVED = 8,
-  TGK_GRID_MAPPING_RECORD_INITIAL_BOOTSTRAP = 9
+  TGK_GRID_MAPPING_RECORD_INITIAL_BOOTSTRAP = 9,
+  // Journal schema v5 only. MODE_RESET_REQUESTED records durable intent;
+  // MODE_RESET_COMMITTED performs the atomic Mode/Step/Bounds transition;
+  // ANCHOR_BOOTSTRAP attaches the actual post-reset fill Anchor without
+  // advancing the Config Epoch.
+  TGK_GRID_MAPPING_RECORD_MODE_RESET_REQUESTED = 10,
+  TGK_GRID_MAPPING_RECORD_MODE_RESET_COMMITTED = 11,
+  TGK_GRID_MAPPING_RECORD_ANCHOR_BOOTSTRAP = 12
 };
 
 struct STGKGridMappingJournalRecord
@@ -529,7 +540,7 @@ public:
   {
     if(!m_initialized ||
        record_type < TGK_GRID_MAPPING_RECORD_ENTRY_INTENT ||
-       record_type > TGK_GRID_MAPPING_RECORD_INITIAL_BOOTSTRAP)
+       record_type > TGK_GRID_MAPPING_RECORD_ANCHOR_BOOTSTRAP)
       return false;
 
     if(!TrimIncompleteTail())

@@ -336,7 +336,7 @@ public:
     data.symbol = g_symbol;
     data.magic_number = g_magic;
     data.mode = TGK_GRID_MODE_BUY;
-    data.state = TGK_GRID_STATE_WAIT_INITIAL_ENTRY;
+    data.state = TGK_GRID_STATE_ACTIVE;
     data.anchor_price = 4000.0;
     data.grid_step_price = g_step;
     data.fixed_lot = fixed_lot;
@@ -346,7 +346,31 @@ public:
     data.pending_magic_number = g_magic;
     data.level_count = 8;
     data.last_state_change = TimeLocal();
+    // WP-06D Mirror Schema 2: the canonical projection carries Bounds and the
+    // Config Epoch, so a seeded Mirror must prove the same values.
+    data.lower_bound = g_lower;
+    data.upper_bound = g_upper;
+    data.config_epoch = 1;
+    data.mirror_schema_version = TGK_GRID_MIRROR_SCHEMA_CURRENT;
     return mirror.Save(data);
+  }
+
+  // Read-only Mirror inspection for the fail-closed assertions. It never
+  // writes, so an assertion after a Bootstrap failure observes exactly what
+  // the adapter left behind.
+  bool ReadMirrorConfigEpoch(long &config_epoch)
+  {
+    config_epoch = 0;
+    CTGKGridPersistence mirror;
+    if(!mirror.Initialize(g_symbol, instance))
+      return false;
+
+    STGKGridInstanceData data;
+    if(!mirror.Restore(data))
+      return false;
+
+    config_epoch = data.config_epoch;
+    return true;
   }
 
   ENUM_TGK_GRID_BOOTSTRAP_STATUS Run(
@@ -1435,10 +1459,29 @@ void TestA27MigrationKeySurvivesCommittedReset()
       TGK_GRID_MAPPING_RECORD_LIFECYCLE_UPDATE,
       reset_payload));
   Tests.AssertTrue("adapter restarted after reset", h.ReopenAdapter());
+
+  // WP-06D Gate C §294 and TEST_PLAN MT-1: a legacy anchored Step/Bounds reset
+  // is not a committed Mode Reset, so a Mirror left at the previous Config
+  // Epoch may never be repaired automatically. The gate must stay closed.
   Tests.AssertEqualInt(
-    "reset replay remains READY",
+    "stale Mirror after legacy reset fails closed",
     (int)h.Run(g_lot),
-    (int)TGK_GRID_BOOTSTRAP_READY);
+    (int)TGK_GRID_BOOTSTRAP_RECOVERY_ERROR);
+  Tests.AssertEqualInt(
+    "failure stage is LIFECYCLE_MIRROR",
+    (int)h.bootstrap.Stage(),
+    (int)TGK_GRID_BOOTSTRAP_STAGE_LIFECYCLE_MIRROR);
+  Tests.AssertEqualString(
+    "verdict is a repairable config mismatch",
+    h.bootstrap.MirrorVerdictText(),
+    "REPAIRABLE_CONFIG_MISMATCH");
+
+  long mirror_epoch = 0;
+  Tests.AssertTrue("mirror readable", h.ReadMirrorConfigEpoch(mirror_epoch));
+  Tests.AssertEqualLong(
+    "Mirror was not rewritten from Canonical",
+    mirror_epoch,
+    1);
 
   STGKGridPersistedConfigProjection config;
   Tests.AssertTrue(
@@ -1458,18 +1501,33 @@ void TestA27MigrationKeySurvivesCommittedReset()
   Tests.AssertTrue("snapshot compacted after reset", h.storage.Rotate(snapshot, checkpoint));
   Tests.AssertTrue("adapter restarted after compaction", h.ReopenAdapter());
   Tests.AssertEqualInt(
-    "restore after compaction READY",
+    "restore after compaction still fails closed",
     (int)h.Run(g_lot),
-    (int)TGK_GRID_BOOTSTRAP_READY);
+    (int)TGK_GRID_BOOTSTRAP_RECOVERY_ERROR);
+
+  CTGKGridEntryMappingReducer replayed;
+  Tests.AssertTrue("canonical replay after compaction", h.ReplayInto(replayed));
+  STGKGridPersistedConfigProjection compacted_config;
+  Tests.AssertTrue(
+    "compacted configuration readable",
+    replayed.TryGetPersistedConfig(compacted_config));
+  Tests.AssertEqualLong(
+    "Config Epoch survives compaction",
+    compacted_config.config_epoch,
+    2);
+  Tests.AssertEqualString(
+    "migration key survives compaction",
+    compacted_config.fixed_lot_migration_key,
+    original_key);
 
   Tests.AssertTrue(
     "original migration duplicate appended after reset",
     h.AppendMigrationRecord(h.MigrationPayload(g_lot)));
   Tests.AssertTrue("adapter restarted for duplicate", h.ReopenAdapter());
   Tests.AssertEqualInt(
-    "old-source duplicate remains idempotent",
+    "old-source duplicate keeps the gate closed",
     (int)h.Run(g_lot),
-    (int)TGK_GRID_BOOTSTRAP_READY);
+    (int)TGK_GRID_BOOTSTRAP_RECOVERY_ERROR);
 
   bool has_lot = false;
   double restored_lot = 0.0;

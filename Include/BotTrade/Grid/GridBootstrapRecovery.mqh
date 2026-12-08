@@ -25,7 +25,31 @@ enum ENUM_TGK_GRID_BOOTSTRAP_STATUS
   // Durable recovery and WP-05C reconciliation succeeded; the gate is open.
   TGK_GRID_BOOTSTRAP_READY,
   // Recovery failed and every entry/management gate stays closed.
-  TGK_GRID_BOOTSTRAP_RECOVERY_ERROR
+  TGK_GRID_BOOTSTRAP_RECOVERY_ERROR,
+  // A durable Mode Reset intent exists and the Reset worker alone may act.
+  TGK_GRID_BOOTSTRAP_PENDING_MODE_RESET,
+  // Canonical state is committed but the Lifecycle Mirror is not proven yet.
+  // OnInit still succeeds so the serialized OnTimer repair path can run;
+  // every trading worker stays disabled.
+  TGK_GRID_BOOTSTRAP_WAIT_MIRROR_REPAIR,
+  // Canonical epoch > 0 with committed configuration but no Anchor. Only the
+  // Initial Entry worker may act.
+  TGK_GRID_BOOTSTRAP_WAIT_ANCHOR_BOOTSTRAP,
+  // A valid ANCHOR_BOOTSTRAP was published but its Mirror refresh/read-back
+  // has not succeeded. Only new Position entries are blocked.
+  TGK_GRID_BOOTSTRAP_ANCHOR_MIRROR_REFRESH_PENDING
+};
+
+// Lifecycle Mirror verdict. ABSENT also covers a namespace mismatch because the
+// Instance identity is encoded in the GV key rather than a stored field.
+enum ENUM_TGK_GRID_MIRROR_VERDICT
+{
+  TGK_GRID_MIRROR_MATCH = 0,
+  TGK_GRID_MIRROR_ABSENT,
+  TGK_GRID_MIRROR_REPAIRABLE_CONFIG_MISMATCH,
+  TGK_GRID_MIRROR_IDENTITY_MISMATCH,
+  TGK_GRID_MIRROR_LOT_MISMATCH,
+  TGK_GRID_MIRROR_UNREADABLE
 };
 
 // Stage that produced the current status, used for diagnostics. A failure
@@ -39,6 +63,8 @@ enum ENUM_TGK_GRID_BOOTSTRAP_STAGE
   TGK_GRID_BOOTSTRAP_STAGE_SNAPSHOT_ACQUISITION,
   TGK_GRID_BOOTSTRAP_STAGE_FIXED_LOT_MIGRATION,
   TGK_GRID_BOOTSTRAP_STAGE_LIFECYCLE_MIRROR,
+  TGK_GRID_BOOTSTRAP_STAGE_MIRROR_REPAIR,
+  TGK_GRID_BOOTSTRAP_STAGE_MODE_RESET,
   TGK_GRID_BOOTSTRAP_STAGE_HYDRATION,
   TGK_GRID_BOOTSTRAP_STAGE_RECONCILIATION
 };
@@ -75,6 +101,14 @@ private:
   bool m_pending_input_change;
   bool m_fail_migration_append_for_test;
   bool m_lifecycle_mirror_absent;
+  ENUM_TGK_GRID_MIRROR_VERDICT m_mirror_verdict;
+  STGKGridInstanceData m_expected_mirror;
+  bool m_has_expected_mirror;
+  ENUM_TGK_GRID_BOOTSTRAP_STATUS m_repair_success_status;
+  bool m_fail_mirror_save_for_test;
+  // §8.6: a valid ANCHOR_BOOTSTRAP whose Mirror refresh/read-back failed. It
+  // blocks new entries only and is retried from Canonical, never from Inputs.
+  bool m_anchor_mirror_refresh_pending;
 
   void SetResult(
     ENUM_TGK_GRID_BOOTSTRAP_STATUS status,
@@ -265,53 +299,189 @@ private:
   }
 
   // D-06-04: Lifecycle persistence owns orchestration/reset metadata only. Its
-  // overlapping configuration fields are legacy mirrors of the canonical
-  // projection, so any mismatch fails closed instead of picking a winner.
-  bool ValidateLifecycleMirror(
+  // overlapping configuration fields are a projection of the canonical
+  // projection, so a mismatch is either repaired from Canonical under the
+  // committed-reset predicate or fails closed.
+  //
+  // The expected Mirror is derived exclusively from the canonical projection,
+  // never from EA Inputs.
+  void BuildMirrorData(
     STGKGridPersistedConfigProjection &config,
-    double canonical_lot)
+    double canonical_lot,
+    STGKGridInstanceData &data)
   {
+    data.instance_id = m_instance_id;
+    data.symbol = m_symbol;
+    data.magic_number = m_magic_number;
+    data.mode = config.mode;
+    data.state = config.has_anchor
+                 ? TGK_GRID_STATE_ACTIVE
+                 : TGK_GRID_STATE_WAIT_INITIAL_ENTRY;
+    data.anchor_price = config.anchor_price;
+    data.grid_step_price = config.grid_step;
+    data.fixed_lot = canonical_lot;
+    data.reset_reason = TGK_GRID_RESET_NONE;
+    data.pending_mode = config.mode;
+    data.pending_grid_step_price = config.grid_step;
+    data.pending_magic_number = m_magic_number;
+    // The Lifecycle Mirror's level_count excludes the Anchor, while the
+    // canonical projection's persisted_level_count includes it. An anchorless
+    // committed epoch has no Levels at all.
+    data.level_count =
+      (config.has_anchor && config.persisted_level_count > 1)
+      ? config.persisted_level_count - 1
+      : 0;
+    data.last_state_change = TimeLocal();
+    data.mirror_schema_version = TGK_GRID_MIRROR_SCHEMA_CURRENT;
+    data.lower_bound = config.lower_bound;
+    data.upper_bound = config.upper_bound;
+    data.config_epoch = config.config_epoch;
+  }
+
+  // Field-by-field comparison against the canonical expectation. A Schema 1
+  // Mirror cannot prove Bounds or the Config Epoch and is therefore always a
+  // repairable configuration mismatch when the canonical state carries them.
+  ENUM_TGK_GRID_MIRROR_VERDICT EvaluateLifecycleMirror(
+    STGKGridInstanceData &expected)
+  {
+    m_lifecycle_mirror_absent = false;
     if(!m_lifecycle_mirror.Initialize(m_symbol, m_instance_id))
-      return false;
+      return TGK_GRID_MIRROR_UNREADABLE;
 
     if(!m_lifecycle_mirror.HasSnapshot())
     {
-      // WP-06C.1: a configuration created by an atomic Initial Bootstrap has no
-      // legacy Lifecycle mirror by definition, because it never came from a
-      // legacy Grid state. The canonical projection is the sole authority for
-      // that origin. The caller may only tolerate an ABSENT mirror, never a
-      // conflicting one.
       m_lifecycle_mirror_absent = true;
-      return false;
+      return TGK_GRID_MIRROR_ABSENT;
     }
 
     STGKGridInstanceData data;
     if(!m_lifecycle_mirror.Restore(data))
-      return false;
+      return TGK_GRID_MIRROR_UNREADABLE;
 
     if(data.instance_id != m_instance_id ||
        data.symbol != m_symbol ||
        data.magic_number != m_magic_number)
-      return false;
+      return TGK_GRID_MIRROR_IDENTITY_MISMATCH;
 
-    if(MathAbs(data.fixed_lot - canonical_lot) > 0.00000001)
-      return false;
+    if(MathAbs(data.fixed_lot - expected.fixed_lot) > 0.00000001)
+      return TGK_GRID_MIRROR_LOT_MISMATCH;
 
-    if(data.mode != config.mode)
-      return false;
+    if(data.mode != expected.mode)
+      return TGK_GRID_MIRROR_REPAIRABLE_CONFIG_MISMATCH;
 
-    if(MathAbs(data.grid_step_price - config.grid_step) > 0.00000001)
-      return false;
+    if(MathAbs(data.grid_step_price - expected.grid_step_price) > 0.00000001)
+      return TGK_GRID_MIRROR_REPAIRABLE_CONFIG_MISMATCH;
 
-    if(config.anchor_price > 0.0 &&
-       MathAbs(data.anchor_price - config.anchor_price) > 0.00000001)
-      return false;
+    if(data.state != expected.state)
+      return TGK_GRID_MIRROR_REPAIRABLE_CONFIG_MISMATCH;
+
+    if(data.mirror_schema_version < TGK_GRID_MIRROR_SCHEMA_CURRENT)
+      return TGK_GRID_MIRROR_REPAIRABLE_CONFIG_MISMATCH;
+
+    if(MathAbs(data.lower_bound - expected.lower_bound) > 0.00000001 ||
+       MathAbs(data.upper_bound - expected.upper_bound) > 0.00000001 ||
+       data.config_epoch != expected.config_epoch)
+      return TGK_GRID_MIRROR_REPAIRABLE_CONFIG_MISMATCH;
+
+    if(MathAbs(data.anchor_price - expected.anchor_price) > 0.00000001)
+      return TGK_GRID_MIRROR_REPAIRABLE_CONFIG_MISMATCH;
 
     if(data.state == TGK_GRID_STATE_ACTIVE &&
-       data.level_count != config.persisted_level_count)
+       data.level_count != expected.level_count)
+      return TGK_GRID_MIRROR_REPAIRABLE_CONFIG_MISMATCH;
+
+    return TGK_GRID_MIRROR_MATCH;
+  }
+
+  // Writes the canonical projection and proves it by read-back. A false return
+  // always means the Mirror is not proven; callers must keep every gate closed.
+  bool TryRepairLifecycleMirror(STGKGridInstanceData &expected)
+  {
+    if(m_fail_mirror_save_for_test)
       return false;
 
-    return true;
+    if(!m_lifecycle_mirror.SaveIfChanged(expected))
+      return false;
+
+    return m_lifecycle_mirror.Verify(expected);
+  }
+
+  // True only when Canonical history proves a committed Mode Reset, so an
+  // absent/stale Mirror is a normal recovery path rather than evidence of
+  // corruption (§8.5.6). A configuration without committed reset history is
+  // never repaired automatically, even when its Fixed Lot was migrated: that
+  // legacy exemption was removed because it could not distinguish a genuinely
+  // reset configuration from an unexplained mismatch.
+  bool IsMirrorRepairOrigin(
+    STGKGridPersistedConfigProjection &config)
+  {
+    if(!config.has_fixed_lot)
+      return false;
+
+    return m_reducer.HasCommittedModeReset();
+  }
+
+  bool IsRepairableMirrorVerdict(ENUM_TGK_GRID_MIRROR_VERDICT verdict)
+  {
+    return verdict == TGK_GRID_MIRROR_ABSENT ||
+           verdict == TGK_GRID_MIRROR_REPAIRABLE_CONFIG_MISMATCH;
+  }
+
+  // Anchorless canonical state: configuration is committed but no Anchor,
+  // geometry or Mapping exists. Only the Mirror is proven here; the caller
+  // advances to WAIT_ANCHOR_BOOTSTRAP without Hydration or WP-05C.
+  ENUM_TGK_GRID_BOOTSTRAP_STATUS RunAnchorlessBootstrap(
+    STGKGridPersistedConfigProjection &config)
+  {
+    m_has_canonical_state = true;
+    m_repair_success_status = TGK_GRID_BOOTSTRAP_WAIT_ANCHOR_BOOTSTRAP;
+
+    if(!m_reducer.HasCommittedModeReset())
+    {
+      SetResult(
+        TGK_GRID_BOOTSTRAP_RECOVERY_ERROR,
+        TGK_GRID_BOOTSTRAP_STAGE_MODE_RESET);
+      return m_status;
+    }
+
+    STGKGridInstanceData expected;
+    BuildMirrorData(config, config.fixed_lot, expected);
+    m_expected_mirror = expected;
+    m_has_expected_mirror = true;
+    m_mirror_verdict = EvaluateLifecycleMirror(expected);
+
+    if(m_mirror_verdict == TGK_GRID_MIRROR_MATCH)
+    {
+      m_has_expected_mirror = false;
+      SetResult(
+        TGK_GRID_BOOTSTRAP_WAIT_ANCHOR_BOOTSTRAP,
+        TGK_GRID_BOOTSTRAP_STAGE_NONE);
+      return m_status;
+    }
+
+    if(!IsRepairableMirrorVerdict(m_mirror_verdict) ||
+       !IsMirrorRepairOrigin(config))
+    {
+      SetResult(
+        TGK_GRID_BOOTSTRAP_RECOVERY_ERROR,
+        TGK_GRID_BOOTSTRAP_STAGE_LIFECYCLE_MIRROR);
+      return m_status;
+    }
+
+    if(!TryRepairLifecycleMirror(expected))
+    {
+      SetResult(
+        TGK_GRID_BOOTSTRAP_WAIT_MIRROR_REPAIR,
+        TGK_GRID_BOOTSTRAP_STAGE_MIRROR_REPAIR);
+      return m_status;
+    }
+
+    m_mirror_verdict = TGK_GRID_MIRROR_MATCH;
+    m_has_expected_mirror = false;
+    SetResult(
+      TGK_GRID_BOOTSTRAP_WAIT_ANCHOR_BOOTSTRAP,
+      TGK_GRID_BOOTSTRAP_STAGE_NONE);
+    return m_status;
   }
 
   // Inputs that differ from the committed configuration are a pending config
@@ -347,6 +517,11 @@ public:
     m_pending_input_change = false;
     m_fail_migration_append_for_test = false;
     m_lifecycle_mirror_absent = false;
+    m_mirror_verdict = TGK_GRID_MIRROR_ABSENT;
+    m_has_expected_mirror = false;
+    m_repair_success_status = TGK_GRID_BOOTSTRAP_READY;
+    m_fail_mirror_save_for_test = false;
+    m_anchor_mirror_refresh_pending = false;
   }
 
   // Test seam for the "append/flush failed or uncertain" branch. Production
@@ -428,6 +603,7 @@ public:
     m_migrated_fixed_lot = false;
     m_pending_input_change = false;
     m_lifecycle_mirror_absent = false;
+    m_anchor_mirror_refresh_pending = false;
 
     if(!m_initialized ||
        CheckPointer(m_storage) == POINTER_INVALID ||
@@ -534,6 +710,34 @@ public:
 
     m_has_canonical_state = true;
 
+    // WP-06D: a durable Mode Reset intent owns the next transition. Nothing
+    // else may hydrate, trade or rewrite the Mirror until it is terminal.
+    bool has_pending_reset = false;
+    STGKGridPendingModeResetProjection pending_reset;
+    if(!m_reducer.TryGetPendingModeReset(has_pending_reset, pending_reset))
+      return m_status;
+
+    if(has_pending_reset)
+    {
+      SetResult(
+        TGK_GRID_BOOTSTRAP_PENDING_MODE_RESET,
+        TGK_GRID_BOOTSTRAP_STAGE_MODE_RESET);
+      return m_status;
+    }
+
+    // WP-06D: an anchorless committed epoch is read before the anchored-only
+    // accessor so a post-Mode-Reset configuration is never treated as invalid
+    // canonical state.
+    STGKGridPersistedConfigProjection anchorless_config;
+    bool has_anchorless_config = false;
+    if(!m_reducer.TryGetAnchorlessConfig(
+      anchorless_config,
+      has_anchorless_config))
+      return m_status;
+
+    if(has_anchorless_config)
+      return RunAnchorlessBootstrap(anchorless_config);
+
     STGKGridPersistedConfigProjection config;
     if(!m_reducer.TryGetPersistedConfig(config))
       return m_status;
@@ -595,14 +799,30 @@ public:
     SetResult(
       TGK_GRID_BOOTSTRAP_RECOVERY_ERROR,
       TGK_GRID_BOOTSTRAP_STAGE_LIFECYCLE_MIRROR);
-    m_lifecycle_mirror_absent = false;
-    if(!ValidateLifecycleMirror(config, canonical_lot))
+    m_repair_success_status = TGK_GRID_BOOTSTRAP_READY;
+
+    STGKGridInstanceData expected_mirror;
+    BuildMirrorData(config, canonical_lot, expected_mirror);
+    m_mirror_verdict = EvaluateLifecycleMirror(expected_mirror);
+
+    if(m_mirror_verdict != TGK_GRID_MIRROR_MATCH)
     {
-      bool initial_bootstrap_origin =
-        config.has_fixed_lot &&
-        config.fixed_lot_migration_key == TGK_GRID_FIXED_LOT_ABSENT_TOKEN;
-      if(!initial_bootstrap_origin || !m_lifecycle_mirror_absent)
+      if(!IsRepairableMirrorVerdict(m_mirror_verdict) ||
+         !IsMirrorRepairOrigin(config))
         return m_status;
+
+      m_expected_mirror = expected_mirror;
+      m_has_expected_mirror = true;
+      if(!TryRepairLifecycleMirror(expected_mirror))
+      {
+        SetResult(
+          TGK_GRID_BOOTSTRAP_WAIT_MIRROR_REPAIR,
+          TGK_GRID_BOOTSTRAP_STAGE_MIRROR_REPAIR);
+        return m_status;
+      }
+
+      m_mirror_verdict = TGK_GRID_MIRROR_MATCH;
+      m_has_expected_mirror = false;
     }
 
     DetectPendingInputChange(config, inputs, canonical_lot);
@@ -679,6 +899,90 @@ public:
     return m_status;
   }
 
+  // Serialized OnTimer repair entry point. It is independent of the runtime
+  // readiness flag and only ever projects Canonical into the Mirror.
+  bool RunMirrorRepair()
+  {
+    if(!m_has_expected_mirror)
+      return false;
+
+    if(!TryRepairLifecycleMirror(m_expected_mirror))
+    {
+      SetResult(
+        TGK_GRID_BOOTSTRAP_WAIT_MIRROR_REPAIR,
+        TGK_GRID_BOOTSTRAP_STAGE_MIRROR_REPAIR);
+      return false;
+    }
+
+    m_has_expected_mirror = false;
+    m_mirror_verdict = TGK_GRID_MIRROR_MATCH;
+
+    // §8.6: a successful post-ANCHOR_BOOTSTRAP retry re-opens only new entries.
+    if(m_anchor_mirror_refresh_pending)
+    {
+      m_anchor_mirror_refresh_pending = false;
+      SetResult(TGK_GRID_BOOTSTRAP_READY, TGK_GRID_BOOTSTRAP_STAGE_NONE);
+      return true;
+    }
+
+    SetResult(m_repair_success_status, TGK_GRID_BOOTSTRAP_STAGE_NONE);
+    return true;
+  }
+
+  // WP-06D §8.6: refresh the Mirror from the anchored canonical projection and
+  // prove it by read-back. A false return is the only condition under which
+  // new Position entries stay blocked; it never gates management of an
+  // already-open Position.
+  bool RefreshAnchorMirror(
+    STGKGridPersistedConfigProjection &config,
+    double canonical_lot)
+  {
+    STGKGridInstanceData expected;
+    BuildMirrorData(config, canonical_lot, expected);
+    m_expected_mirror = expected;
+    m_has_expected_mirror = true;
+
+    if(!TryRepairLifecycleMirror(expected))
+    {
+      // §8.6: only the New Entry Gate closes. The expected projection stays
+      // armed so the serialized cycle can retry it without a new Trade Request,
+      // and Position management keeps running.
+      m_anchor_mirror_refresh_pending = true;
+      m_has_expected_mirror = true;
+      SetResult(
+        TGK_GRID_BOOTSTRAP_ANCHOR_MIRROR_REFRESH_PENDING,
+        TGK_GRID_BOOTSTRAP_STAGE_MIRROR_REPAIR);
+      return false;
+    }
+
+    m_anchor_mirror_refresh_pending = false;
+    m_has_expected_mirror = false;
+    m_mirror_verdict = TGK_GRID_MIRROR_MATCH;
+    return true;
+  }
+
+  bool HasAnchorMirrorRefreshPending()
+  {
+    return m_anchor_mirror_refresh_pending;
+  }
+
+  bool HasPendingMirrorRepair()
+  {
+    return m_has_expected_mirror;
+  }
+
+  ENUM_TGK_GRID_MIRROR_VERDICT MirrorVerdict()
+  {
+    return m_mirror_verdict;
+  }
+
+  // Test seam only. Production never injects a Mirror save failure.
+  bool SetMirrorSaveFailureForTest(bool enabled)
+  {
+    m_fail_mirror_save_for_test = enabled;
+    return true;
+  }
+
   ENUM_TGK_GRID_BOOTSTRAP_STATUS Status()
   {
     return m_status;
@@ -722,7 +1026,30 @@ public:
       return "READY";
     if(m_status == TGK_GRID_BOOTSTRAP_RECOVERY_ERROR)
       return "RECOVERY_ERROR";
+    if(m_status == TGK_GRID_BOOTSTRAP_PENDING_MODE_RESET)
+      return "PENDING_MODE_RESET";
+    if(m_status == TGK_GRID_BOOTSTRAP_WAIT_MIRROR_REPAIR)
+      return "WAIT_MIRROR_REPAIR";
+    if(m_status == TGK_GRID_BOOTSTRAP_WAIT_ANCHOR_BOOTSTRAP)
+      return "WAIT_ANCHOR_BOOTSTRAP";
+    if(m_status == TGK_GRID_BOOTSTRAP_ANCHOR_MIRROR_REFRESH_PENDING)
+      return "ANCHOR_MIRROR_REFRESH_PENDING";
     return "BLOCKED";
+  }
+
+  string MirrorVerdictText()
+  {
+    if(m_mirror_verdict == TGK_GRID_MIRROR_MATCH)
+      return "MATCH";
+    if(m_mirror_verdict == TGK_GRID_MIRROR_ABSENT)
+      return "ABSENT";
+    if(m_mirror_verdict == TGK_GRID_MIRROR_REPAIRABLE_CONFIG_MISMATCH)
+      return "REPAIRABLE_CONFIG_MISMATCH";
+    if(m_mirror_verdict == TGK_GRID_MIRROR_IDENTITY_MISMATCH)
+      return "IDENTITY_MISMATCH";
+    if(m_mirror_verdict == TGK_GRID_MIRROR_LOT_MISMATCH)
+      return "LOT_MISMATCH";
+    return "UNREADABLE";
   }
 
   string StageText()
@@ -741,6 +1068,10 @@ public:
         return "FIXED_LOT_MIGRATION";
       case TGK_GRID_BOOTSTRAP_STAGE_LIFECYCLE_MIRROR:
         return "LIFECYCLE_MIRROR";
+      case TGK_GRID_BOOTSTRAP_STAGE_MIRROR_REPAIR:
+        return "MIRROR_REPAIR";
+      case TGK_GRID_BOOTSTRAP_STAGE_MODE_RESET:
+        return "MODE_RESET";
       case TGK_GRID_BOOTSTRAP_STAGE_HYDRATION:
         return "HYDRATION";
       case TGK_GRID_BOOTSTRAP_STAGE_RECONCILIATION:

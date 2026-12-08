@@ -1,7 +1,7 @@
 # WP-05C — Open Positions Reconciliation
 
 **สถานะ: APPROVED — Product Owner อนุมัติ Design/Scope 2026-11-25**
-**Implementation: NOT AUTHORIZED**  
+**Implementation: AUTHORIZED 2026-12-06 (Foreign Position flatness correction — `FOREIGN_POSITION_FLATNESS_FREEBUFF_HANDOFF.md`)**
 **Dependencies:** WP-05A และ WP-05B
 
 ## 1. วัตถุประสงค์
@@ -44,7 +44,7 @@
 ## 5. Approved Architecture Constraints
 
 - Full Close เกิดจากการที่ Position Identifier ที่มี Durable Mapping หายไปจาก Complete/Stable Open Positions Snapshot
-- ห้ามตีความ Scan Failure, Empty/Partial Scan หรือ Unstable Scan ว่าไม่มี Position
+- ห้ามตีความ Scan Failure, Partial Scan หรือ Unstable Scan ว่าไม่มี Position; Complete/Stable Scan ที่ Owned Projection ว่าง (แม้ Account Position Total ≠ 0 เพราะ Foreign/manual/other-instance Positions) เป็นหลักฐานว่า Instance นี้ flat ได้ตาม §8.2
 - Position Identifier เป็น Canonical Lifecycle Identity; Position Ticket เป็น Operational Handle
 - Partial Close ไม่ลบ Mapping และไม่เปลี่ยน Anchor/Level ออกจาก ACTIVE ขณะที่ Volume ยังเหลือ
 - Full Close เป็น Reason-free Atomic Durable Transition; Mapping Removal และ Anchor/Level State Update ต้องอยู่ใน Journal Transition เดียว
@@ -56,6 +56,7 @@
 
 - [ ] Failed/Incomplete/Unstable Snapshot ไม่มี Durable State Mutation
 - [ ] Foreign/Manual/Other Instance Positions ไม่ถูก Adopt หรือแก้ไข
+- [ ] Complete/Stable Scan ที่ Owned Set ว่างพิสูจน์ Instance flat ได้ แม้ Account Position Total ≠ 0 จาก Foreign Position
 - [ ] Identifier เป็น Mapping Key; Ticket Refresh ไม่สร้าง Position Lifecycle ใหม่
 - [ ] Partial Close ปรับ Volume/Ticket และคง ACTIVE
 - [ ] Full Close ทำได้เมื่อ Position หายจาก Complete/Stable Snapshot เท่านั้น
@@ -91,7 +92,9 @@
 - ต้องตรวจ Enumeration count, Ticket selection และ Property Read ทุกขั้นตอน; failure ใด ๆ ทำให้ Snapshot ใช้ไม่ได้ทั้งชุด
 - Snapshot ต้องมี Acquisition Generation, Consumed flag/token และ Reducer Base Sequence; Consume ปฏิเสธ Token ที่เก่ากว่า/ถูกใช้แล้ว หรือ Base Sequence ไม่ตรงกับ Reducer ปัจจุบัน
 - ห้าม Queue accepted snapshot; Acquisition และ Consume ต้องอยู่ใน Event เดียวกัน
-- Empty Snapshot ยอมรับได้เฉพาะเมื่อ Full Scan ทั้งสองรอบสำเร็จและพบ Position Total เป็นศูนย์ตรงกัน
+- Empty Owned Set ยอมรับได้เมื่อ (1) Full Scan ทั้งสองรอบสำเร็จ (2) ทุก Position ที่ Enumerate ผ่าน Ticket selection และ Required Property Read (3) ทั้งสองรอบรายงาน Account Position Total ตรงกัน (4) Owned Position Set (Symbol + Instance Magic) ตรงกันแบบไม่ขึ้นกับลำดับ และ (5) Owned Position Set ทั้งสองรอบว่าง
+- Account Position Total ที่ไม่ใช่ศูนย์เพราะ Foreign/manual/other-instance Positions ไม่ทำให้ Empty Owned Set ถูกปฏิเสธ; ไม่ต้องเปรียบเทียบรายละเอียดของ Foreign Position ระหว่างสองรอบ นอกเหนือจาก Full-scan validation และ Account Total ที่ตรงกัน
+- Scan ที่ล้มเหลว/ไม่สมบูรณ์, Total ไม่ตรงกัน หรือ Owned Set ไม่ตรงกัน ยังคง Invalid/Unstable และห้ามใช้พิสูจน์ Flatness
 
 ### 8.3 Durable Batch Transaction
 

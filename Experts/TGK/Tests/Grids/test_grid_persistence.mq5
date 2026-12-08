@@ -31,6 +31,12 @@ void FillValidData(STGKGridInstanceData &data)
   data.pending_magic_number = 0;
   data.level_count = 3;
   data.last_state_change = (datetime)1760000000;
+  // WP-06D Mirror Schema 2: a real Mirror always carries Bounds and the Config
+  // Epoch, and Save() proves them by reading the snapshot back.
+  data.mirror_schema_version = TGK_GRID_MIRROR_SCHEMA_CURRENT;
+  data.lower_bound = 2641.75;
+  data.upper_bound = 2661.75;
+  data.config_epoch = 1;
 }
 
 int OnInit()
@@ -140,6 +146,24 @@ int OnInit()
       "restored state time",
       (long)restored.last_state_change,
       (long)data.last_state_change);
+    Tests.AssertEqualLong(
+      "restored schema version",
+      restored.mirror_schema_version,
+      TGK_GRID_MIRROR_SCHEMA_CURRENT);
+    Tests.AssertEqualDouble(
+      "restored lower bound",
+      restored.lower_bound,
+      data.lower_bound,
+      0.000001);
+    Tests.AssertEqualDouble(
+      "restored upper bound",
+      restored.upper_bound,
+      data.upper_bound,
+      0.000001);
+    Tests.AssertEqualLong(
+      "restored config epoch",
+      restored.config_epoch,
+      data.config_epoch);
   }
   Tests.EndTest();
 
