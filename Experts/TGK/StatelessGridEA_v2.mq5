@@ -349,7 +349,7 @@ public:
             if(PositionGetString(POSITION_SYMBOL) == m_symbol &&
                PositionGetInteger(POSITION_MAGIC) == m_magic)
             {
-               long type = PositionGetInteger(POSITION_TYPE);
+               long type       = PositionGetInteger(POSITION_TYPE);
                bool isOpposite = (targetMode == TRADE_MODE_BUY && type == POSITION_TYPE_SELL) ||
                                  (targetMode == TRADE_MODE_SELL && type == POSITION_TYPE_BUY);
 
@@ -517,7 +517,6 @@ void RunUnitTests()
    else { Print("[FAIL] Test 1: EMA Regime Detection Failed"); failed++; }
 
    // Test 2: Market-Closed Crossover Stateless Reconciliation
-   // จำลองเคส 22:00 ตัดขึ้นเป็น BUY แต่ตลาดปิดตอน 23:00 ทำให้ยังมีไม้ SELL ค้างอยู่ 3 ไม้ตอน 01:00
    bool reconcileBuy  = CStatelessGridEngine::NeedsReconciliation(TRADE_MODE_BUY, 0, 3);
    bool reconcileSell = CStatelessGridEngine::NeedsReconciliation(TRADE_MODE_SELL, 2, 0);
    bool noReconcile   = !CStatelessGridEngine::NeedsReconciliation(TRADE_MODE_BUY, 2, 0);
