@@ -2,12 +2,12 @@
 //|                                         StatelessGridEA_v2_1.mq5 |
 //|                                  Developer Team - Grid Trading EA|
 //|       Architecture: Stateless EMA + ADX Filter + Slow EMA Guard  |
-//|                   Version: 2.10 (Trend Guard & Emergency Edition)|
+//|              Version: 2.11 (Anti-PingPong BugFix & Continuous TP)|
 //|                                      Platform: MetaTrader 5 MQL5 |
 //+------------------------------------------------------------------+
 #property copyright "Developer Team"
 #property link      "https://www.mql5.com"
-#property version   "2.10"
+#property version   "2.11"
 #property strict
 
 // เรียกใช้ Standard Trade Library ของ MT5
@@ -51,9 +51,9 @@ input ENUM_TIMEFRAMES   InpEmaTimeframe      = PERIOD_H1;    // Indicator Timefr
 input int               InpFastPeriod        = 12;           // Fast EMA Period
 input int               InpSlowPeriod        = 26;           // Slow EMA Period
 
-input group "=== ADX Filter & Emergency Guard ==="
+input group "=== ADX Flip Filter & Emergency Guard ==="
 input int               InpAdxPeriod         = 14;           // ADX Period
-input double            InpAdxThreshold      = 25.0;         // Min ADX for Trend / Flip
+input double            InpAdxThreshold      = 25.0;         // Min ADX for Trend Flip Reconciliation
 input double            InpEmergencyStepMult = 2.0;          // Emergency Cut Multiplier (x Grid Step)
 
 input group "=== Testing & Diagnostics ==="
@@ -71,7 +71,7 @@ public:
 };
 
 //+------------------------------------------------------------------+
-//| Class: CEmaAdxSignalEngine (Implementation สำหรับ Version 2.1)   |
+//| Class: CEmaAdxSignalEngine (Implementation สำหรับ Version 2.11)  |
 //+------------------------------------------------------------------+
 class CEmaAdxSignalEngine : public ISignalEngine
 {
@@ -209,7 +209,7 @@ public:
 };
 
 //+------------------------------------------------------------------+
-//| Class: CStatelessGridEngine (Core Grid & Guard Logic v2.1)       |
+//| Class: CStatelessGridEngine (Core Grid & Guard Logic v2.11)      |
 //+------------------------------------------------------------------+
 class CStatelessGridEngine
 {
@@ -331,6 +331,7 @@ public:
    }
 
    // Pure Function กฎข้อที่ 1: ตรวจสอบเงื่อนไขคัตหนีตายฉุกเฉิน (Emergency Cut - แบบ B)
+   // เมื่อราคาปิดแท่ง Bar[1] ฉีกทะลุเส้น Slow EMA สวนทางกับไม้ที่ถือเกินระยะ Emergency Distance
    static bool ShouldEmergencyCut(int buyCount, int sellCount, double closedBarPrice,
                                   double slowEma, double emergencyDistance, ENUM_TRADE_MODE &cutModeOut)
    {
@@ -338,12 +339,14 @@ public:
       if(emergencyDistance <= 0.0)
          return false;
 
+      // หากถือไม้ BUY อยู่ แต่แท่งเทียนปิดต่ำกว่า Slow EMA เกินระยะฉุกเฉิน -> สั่งคัต BUY ทั้งหมด
       if(buyCount > 0 && closedBarPrice <= (slowEma - emergencyDistance + 0.0000001))
       {
          cutModeOut = TRADE_MODE_BUY;
          return true;
       }
 
+      // หากถือไม้ SELL อยู่ แต่แท่งเทียนปิดสูงกว่า Slow EMA เกินระยะฉุกเฉิน -> สั่งคัต SELL ทั้งหมด
       if(sellCount > 0 && closedBarPrice >= (slowEma + emergencyDistance - 0.0000001))
       {
          cutModeOut = TRADE_MODE_SELL;
@@ -357,6 +360,7 @@ public:
    static bool NeedsNormalReconciliation(ENUM_TRADE_MODE currentRegime, double currentAdx,
                                          double adxThreshold, int buyCount, int sellCount)
    {
+      // หาก ADX ยังต่ำกว่าเกณฑ์ (ตลาด Sideway) ห้ามคัตล้างพอร์ตสลับฝั่งพร่ำเพรื่อ
       if(currentAdx < adxThreshold - 0.0000001)
          return false;
 
@@ -368,33 +372,49 @@ public:
       return false;
    }
 
-   // Pure Function กฎข้อที่ 3 และ 4: ตรวจสอบการเปิดไม้แรก (Grid #1) และการเปิดไม้ถัวเพิ่ม (Grid #2..#N)
+   // Pure Function กฎข้อที่ 3 และ 4 (v2.11):
+   // - แก้ไข Bug ลูปเปิด-ปิดรัวระหว่างแท่ง (ตรวจเช็ค closedBarPrice และโซน Emergency Cut)
+   // - ปรับใช้แนวทางที่ 1 (ปลดล็อก ADX จากการเปิดไม้แรก Grid #1 เพื่อไม่ให้ตกรถหลังชน TP)
    static bool ShouldOpenNextOrder(ENUM_TRADE_MODE currentRegime, int activeModePosCount, int oppositeModePosCount,
                                    int maxOrders, double extremumPrice, double currentPrice,
-                                   double slowEma, double currentAdx, double adxThreshold,
+                                   double closedBarPrice, double slowEma, double emergencyDistance,
                                    double stepPrice, int digits, double &calculatedTP)
    {
       if(currentRegime != TRADE_MODE_BUY && currentRegime != TRADE_MODE_SELL)
          return false;
 
-      // ห้ามเปิดออเดอร์ฝั่งใหม่เด็ดขาดหากยังมีออเดอร์ฝั่งตรงข้ามค้างอยู่ในพอร์ต
+      // 1. Anti-Hedging Guard: ห้ามเปิดออเดอร์ฝั่งใหม่หากยังมีออเดอร์ฝั่งตรงข้ามค้างอยู่ในพอร์ต
       if(oppositeModePosCount > 0)
          return false;
 
-      // ห้ามเปิดออเดอร์เกินจำนวนไม้สูงสุดที่กำหนด (Max Orders Guard)
+      // 2. Max Orders Guard: ห้ามเปิดออเดอร์เกินจำนวนไม้สูงสุดที่กำหนด
       if(activeModePosCount >= maxOrders)
          return false;
 
-      // Slow EMA Guard: ราคาปัจจุบันต้องไม่หลุดเส้นฐาน Slow EMA
-      if(currentRegime == TRADE_MODE_BUY && currentPrice < (slowEma - 0.0000001))
-         return false;
-      if(currentRegime == TRADE_MODE_SELL && currentPrice > (slowEma + 0.0000001))
-         return false;
+      // 3. Anti-PingPong Emergency Zone Guard (Bug Fix):
+      // หากราคาปิดแท่งก่อนหน้า (Close[1]) ยังอยู่ในโซนคัตฉุกเฉิน ห้ามเปิดออเดอร์ฝั่งนั้นเด็ดขาด!
+      if(emergencyDistance > 0.0)
+      {
+         if(currentRegime == TRADE_MODE_BUY && closedBarPrice <= (slowEma - emergencyDistance + 0.0000001))
+            return false;
+         if(currentRegime == TRADE_MODE_SELL && closedBarPrice >= (slowEma + emergencyDistance - 0.0000001))
+            return false;
+      }
 
-      // กรณีพอร์ตว่าง (เปิดไม้แรก Grid #1): ต้องมี ADX >= Threshold ยืนยันว่าตลาดมีเทรนด์
+      // 4. Slow EMA Live Price Guard: ราคาตลาดปัจจุบันต้องไม่หลุดเส้นฐาน Slow EMA
+      if(currentRegime == TRADE_MODE_BUY && currentPrice < (slowEma - 0.0000001))
+         return false; // ฝั่ง BUY ห้ามเปิดไม้หากราคาปัจจุบันต่ำกว่า Slow EMA
+      if(currentRegime == TRADE_MODE_SELL && currentPrice > (slowEma + 0.0000001))
+         return false; // ฝั่ง SELL ห้ามเปิดไม้หากราคาปัจจุบันสูงกว่า Slow EMA
+
+      // 5. กรณีพอร์ตว่าง (เปิดไม้แรก Grid #1):
+      // - บังคับให้ราคาปิดแท่งก่อนหน้า (Close[1]) ต้องยืนอยู่ฝั่งเดียวกับ Slow EMA ด้วย (ป้องกันการเข้าซ้ำระหว่างแท่งหลังคัตหนีตาย)
+      // - ปลดล็อก ADX (แนวทางที่ 1) เพื่อให้เปิดไม้รันเทรนด์ต่อได้ทันทีหลังเก็บ TP แม้ ADX ย่อต่ำกว่า 25
       if(activeModePosCount == 0)
       {
-         if(currentAdx < (adxThreshold - 0.0000001))
+         if(currentRegime == TRADE_MODE_BUY && closedBarPrice < (slowEma - 0.0000001))
+            return false;
+         if(currentRegime == TRADE_MODE_SELL && closedBarPrice > (slowEma + 0.0000001))
             return false;
 
          calculatedTP = (currentRegime == TRADE_MODE_BUY) ? (currentPrice + stepPrice) : (currentPrice - stepPrice);
@@ -402,7 +422,7 @@ public:
          return true;
       }
 
-      // กรณีมีไม้ในพอร์ตแล้ว (เปิดไม้ถัวเพิ่ม Grid #2..#N): วัดระยะ Grid Step จากไม้ริมสุด
+      // 6. กรณีมีไม้ในพอร์ตแล้ว (เปิดไม้ถัวเพิ่ม Grid #2..#N): วัดระยะ Grid Step จากไม้ริมสุด
       if(currentRegime == TRADE_MODE_BUY)
       {
          if(currentPrice <= (extremumPrice - stepPrice + 0.00001))
@@ -507,6 +527,7 @@ public:
    {
       if(m_signalEngine == NULL) return;
 
+      // ตรวจสอบ Cooldown ป้องกันการยิงคำสั่งรัวกรณีตลาดปิดหรือเซิร์ฟเวอร์ปฏิเสธ
       if(m_consecutiveFailures >= MAX_CONSECUTIVE_FAILURES)
       {
          datetime now = TimeCurrent();
@@ -553,13 +574,14 @@ public:
 
          if(!ClosePositionsByMode(oppositeMode, "RECONCILE"))
          {
-            return;
+            return; // หากยังปิดไม้ฝั่งตรงข้ามไม่หมด ให้รอรอบถัดไป ห้ามเปิดไม้ใหม่ซ้อน
          }
 
+         // สแกนพอร์ตใหม่อีกครั้งหลังปิดไม้ฝั่งตรงข้ามสำเร็จ
          ScanAllPositions(buyCount, sellCount, lowestBuy, highestSell);
       }
 
-      // 5. ตรวจสอบการเปิดไม้แรก (Grid #1) หรือไม้ถัวเพิ่ม (Grid #2..#N) ภายใต้ Slow EMA Guard & MaxOrders
+      // 5. ตรวจสอบการเปิดไม้แรก (Grid #1) หรือไม้ถัวเพิ่ม (Grid #2..#N)
       int activeCount      = (snap.regime == TRADE_MODE_BUY) ? buyCount : sellCount;
       int oppositeCount    = (snap.regime == TRADE_MODE_BUY) ? sellCount : buyCount;
       double extremumPrice = (snap.regime == TRADE_MODE_BUY) ? lowestBuy : highestSell;
@@ -570,8 +592,8 @@ public:
 
       double targetTP = 0.0;
       if(ShouldOpenNextOrder(snap.regime, activeCount, oppositeCount, m_maxOrders,
-                             extremumPrice, currentPrice, snap.slowEma,
-                             snap.adx, m_adxThreshold, m_stepPrice, m_digits, targetTP))
+                             extremumPrice, currentPrice, snap.closedBarPrice,
+                             snap.slowEma, m_emergencyDistance, m_stepPrice, m_digits, targetTP))
       {
          double anchorPrice = (activeCount == 0) ? currentPrice : extremumPrice;
          ExecuteGridOrder(snap.regime, currentPrice, targetTP, activeCount + 1, anchorPrice, snap.adx, snap.slowEma);
@@ -634,18 +656,18 @@ private:
 CStatelessGridEngine ExtGridEngine;
 
 //+------------------------------------------------------------------+
-//| Unit Testing Framework (ทดสอบตรรกะ V2.1 ครบทั้ง 7 กรณี)          |
+//| Unit Testing Framework (ทดสอบตรรกะ V2.11 ครบทั้ง 8 กรณี)         |
 //+------------------------------------------------------------------+
 void RunUnitTests()
 {
    Print("==================================================");
-   Print("  STARTING UNIT TESTS: StatelessGridEA_v2_1 (2.10)");
+   Print("  STARTING UNIT TESTS: StatelessGridEA_v2_1 (2.11)");
    Print("==================================================");
 
    int passed           = 0;
    int failed           = 0;
-   double stepPrice     = 10.00;
-   double emergencyDist = 20.00;
+   double stepPrice     = 10.00; // สมมติ Step = 10.00 USD (1000 points)
+   double emergencyDist = 20.00; // 2.0 x Step = 20.00 USD
    double adxThreshold  = 25.0;
    int maxOrders        = 4;
    int digits           = 2;
@@ -673,52 +695,82 @@ void RunUnitTests()
    }
    else { Print("[FAIL] Test 2: Emergency Cut Type B Failed"); failed++; }
 
-   // Test 3: First Order Entry (Grid #1) Requires ADX >= Threshold AND Price Valid vs Slow EMA
-   bool blockFirstLowAdx  = !CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 0, 0, maxOrders, DBL_MAX, 2660.00, 2650.00, 19.0, adxThreshold, stepPrice, digits, calcTP);
-   bool allowFirstHighAdx = CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 0, 0, maxOrders, DBL_MAX, 2660.00, 2650.00, 27.0, adxThreshold, stepPrice, digits, calcTP);
-   if(blockFirstLowAdx && allowFirstHighAdx && MathAbs(calcTP - 2670.00) < 0.001)
+   // Test 3 (Approach 1): Continuous Re-entry on Empty Portfolio after TP even when ADX < 25
+   // พอร์ตว่างหลัง SELL #1 ชน TP: Fast < Slow (SELL), SlowEMA = 2650, Close[1] = 2642, CurrentBid = 2640 -> ต้องเปิด SELL #1 ได้ทันทีโดยไม่ติดล็อก ADX!
+   bool continuousSellOk = CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_SELL, 0, 0, maxOrders, -DBL_MAX,
+                                                                     2640.00, 2642.00, 2650.00, emergencyDist,
+                                                                     stepPrice, digits, calcTP);
+   if(continuousSellOk && MathAbs(calcTP - 2630.00) < 0.001)
    {
-      Print("[PASS] Test 3: First Order Entry Filter (Requires ADX >= Threshold & Slow EMA Guard)");
+      Print("[PASS] Test 3: Approach 1 Continuous TP Re-entry (Opens Grid #1 without ADX lock when Close[1] & Price valid)");
       passed++;
    }
-   else { Print("[FAIL] Test 3: First Order Entry Filter Failed"); failed++; }
+   else { Print("[FAIL] Test 3: Approach 1 Continuous TP Re-entry Failed"); failed++; }
 
-   // Test 4: Slow EMA Guard Blocks Knife-Catching on Grid #2..#N
-   bool blockBelowSlowEma = !CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 1, 0, maxOrders, 2655.00, 2645.00, 2648.00, 30.0, adxThreshold, stepPrice, digits, calcTP);
-   bool allowAboveSlowEma = CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 1, 0, maxOrders, 2655.00, 2645.00, 2640.00, 30.0, adxThreshold, stepPrice, digits, calcTP);
+   // Test 4 (Bug Fix Regression Test): Intra-bar Ping-Pong Loop Prevention (03:13 Scenario)
+   // สมมติเพิ่งคัต BUY 4 ไม้ตอน 03:10 เพราะ Close[1] = 2625.00 (ต่ำกว่า SlowEMA 2650.00 เกิน 20.00)
+   // พอเวลา 03:13:05 ราคาปัจจุบันดีดขึ้นมาที่ 2652.00 (เหนือ SlowEMA) แต่ Close[1] ยังเป็น 2625.00 -> ห้ามเปิด BUY เด็ดขาด!
+   bool blockPingPongEmergency = !CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 0, 0, maxOrders, DBL_MAX,
+                                                                            2652.00, 2625.00, 2650.00, emergencyDist,
+                                                                            stepPrice, digits, calcTP);
+   // และแม้ Close[1] จะหลุด SlowEMA ไปนิดเดียว เช่น 2648.00 (< 2650.00) ตอนพอร์ตว่าง ถ้าราคาดีดระหว่างแท่งไป 2652.00 ก็ยังไม่ให้เปิดจนกว่าแท่งจะปิดเหนือ SlowEMA
+   bool blockMidBarBounce      = !CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 0, 0, maxOrders, DBL_MAX,
+                                                                            2652.00, 2648.00, 2650.00, emergencyDist,
+                                                                            stepPrice, digits, calcTP);
+   if(blockPingPongEmergency && blockMidBarBounce)
+   {
+      Print("[PASS] Test 4: Anti-PingPong Bug Fix (Blocks intra-bar re-entry when Close[1] is below Slow EMA / in Emergency Zone)");
+      passed++;
+   }
+   else { Print("[FAIL] Test 4: Anti-PingPong Bug Fix Failed"); failed++; }
+
+   // Test 5: Slow EMA Guard Blocks Knife-Catching on Grid #2..#N
+   bool blockBelowSlowEma = !CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 1, 0, maxOrders, 2655.00,
+                                                                       2645.00, 2652.00, 2648.00, emergencyDist,
+                                                                       stepPrice, digits, calcTP);
+   bool allowAboveSlowEma = CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 1, 0, maxOrders, 2655.00,
+                                                                      2645.00, 2652.00, 2640.00, emergencyDist,
+                                                                      stepPrice, digits, calcTP);
    if(blockBelowSlowEma && allowAboveSlowEma && MathAbs(calcTP - 2655.00) < 0.001)
    {
-      Print("[PASS] Test 4: Slow EMA Guard (Blocks adding grid orders when price breaches Slow EMA)");
+      Print("[PASS] Test 5: Slow EMA Guard (Blocks adding grid orders when live price breaches Slow EMA)");
       passed++;
    }
-   else { Print("[FAIL] Test 4: Slow EMA Guard Failed"); failed++; }
+   else { Print("[FAIL] Test 5: Slow EMA Guard Failed"); failed++; }
 
-   // Test 5: Max Orders Cap Enforcement
-   bool blockMaxOrders = !CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 4, 0, maxOrders, 2655.00, 2645.00, 2630.00, 30.0, adxThreshold, stepPrice, digits, calcTP);
+   // Test 6: Max Orders Cap Enforcement
+   bool blockMaxOrders = !CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 4, 0, maxOrders, 2655.00,
+                                                                    2645.00, 2650.00, 2630.00, emergencyDist,
+                                                                    stepPrice, digits, calcTP);
    if(blockMaxOrders)
    {
-      Print("[PASS] Test 5: Max Orders Guard (Strictly caps grid at InpMaxOrders)");
+      Print("[PASS] Test 6: Max Orders Guard (Strictly caps grid at InpMaxOrders)");
       passed++;
    }
-   else { Print("[FAIL] Test 5: Max Orders Guard Failed"); failed++; }
+   else { Print("[FAIL] Test 6: Max Orders Guard Failed"); failed++; }
 
-   // Test 6: Fakeout Recovery Scenario
-   bool recoverySellOk = CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_SELL, 0, 0, maxOrders, -DBL_MAX, 2645.00, 2650.00, 26.5, adxThreshold, stepPrice, digits, calcTP);
-   if(recoverySellOk && MathAbs(calcTP - 2635.00) < 0.001)
+   // Test 7: Clean Recovery After Bar Closes Back on Valid Side of Slow EMA
+   // พอถึงเวลา 03:15 แท่งเทียนปิดยืนเหนือ SlowEMA สำเร็จ (Close[1] = 2651.00 >= SlowEMA 2650.00) และราคาปัจจุบัน 2652.00 -> เปิด BUY #1 ได้อย่างปลอดภัย
+   bool cleanRecoveryBuy = CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 0, 0, maxOrders, DBL_MAX,
+                                                                     2652.00, 2651.00, 2650.00, emergencyDist,
+                                                                     stepPrice, digits, calcTP);
+   if(cleanRecoveryBuy && MathAbs(calcTP - 2662.00) < 0.001)
    {
-      Print("[PASS] Test 6: Fakeout Recovery (Re-enters trend cleanly when price returns below Slow EMA)");
+      Print("[PASS] Test 7: Clean Trend Recovery (Opens Grid #1 once closed bar confirms back above Slow EMA)");
       passed++;
    }
-   else { Print("[FAIL] Test 6: Fakeout Recovery Failed"); failed++; }
+   else { Print("[FAIL] Test 7: Clean Trend Recovery Failed"); failed++; }
 
-   // Test 7: Anti-Hedging Protection During Sideway Whipsaw
-   bool blockOpposite = !CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 0, 2, maxOrders, DBL_MAX, 2660.00, 2650.00, 20.0, adxThreshold, stepPrice, digits, calcTP);
+   // Test 8: Anti-Hedging Protection During Sideway Whipsaw
+   bool blockOpposite = !CStatelessGridEngine::ShouldOpenNextOrder(TRADE_MODE_BUY, 0, 2, maxOrders, DBL_MAX,
+                                                                   2660.00, 2658.00, 2650.00, emergencyDist,
+                                                                   stepPrice, digits, calcTP);
    if(blockOpposite)
    {
-      Print("[PASS] Test 7: Anti-Hedging Protection (Prevents opening opposite orders while holding sideway positions)");
+      Print("[PASS] Test 8: Anti-Hedging Protection (Prevents opening opposite orders while holding sideway positions)");
       passed++;
    }
-   else { Print("[FAIL] Test 7: Anti-Hedging Protection Failed"); failed++; }
+   else { Print("[FAIL] Test 8: Anti-Hedging Protection Failed"); failed++; }
 
    Print("==================================================");
    PrintFormat(" UNIT TESTS COMPLETED: Total: %d | Passed: %d | Failed: %d", (passed + failed), passed, failed);
@@ -730,7 +782,7 @@ void RunUnitTests()
 //+------------------------------------------------------------------+
 int OnInit()
 {
-   PrintFormat("[INIT] Initializing StatelessGridEA_v2_1 (v2.10) on %s...", _Symbol);
+   PrintFormat("[INIT] Initializing StatelessGridEA_v2_1 (v2.11) on %s...", _Symbol);
 
    if(InpRunUnitTests)
    {
@@ -743,11 +795,11 @@ int OnInit()
    if(!ExtGridEngine.Init(InpMagicNumber, _Symbol, InpLotSize, InpGridStepPoints, InpMaxOrders,
                           InpAdxThreshold, InpEmergencyStepMult, signalEngine))
    {
-      Print("[INIT FAILED] Grid Engine v2.1 setup failed validation checks");
+      Print("[INIT FAILED] Grid Engine v2.11 setup failed validation checks");
       return INIT_FAILED;
    }
 
-   PrintFormat("[INIT SUCCESS] Step: %d pts | MaxOrders: %d | TF: %s | EMA: %d/%d | ADX(%d) >= %.1f | EmergMult: %.1fx",
+   PrintFormat("[INIT SUCCESS] v2.11 | Step: %d pts | MaxOrders: %d | TF: %s | EMA: %d/%d | ADX(%d) Flip >= %.1f | EmergMult: %.1fx",
                InpGridStepPoints,
                InpMaxOrders,
                EnumToString(InpEmaTimeframe),
@@ -765,7 +817,7 @@ int OnInit()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
-   PrintFormat("[DEINIT] StatelessGridEA_v2_1 stopped (Reason: %d)", reason);
+   PrintFormat("[DEINIT] StatelessGridEA_v2_1 (v2.11) stopped (Reason: %d)", reason);
 }
 
 //+------------------------------------------------------------------+
