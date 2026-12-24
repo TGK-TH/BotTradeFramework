@@ -310,12 +310,34 @@ bool ExecuteThreeTradePlan(const SThreeTradePlan &plan) {
    return allExecuted;
 }
 
+double PipsToPrice(string symbol, double pips) {
+   // กรณีทองคำ (XAU หรือ GOLD): ยึดตามความถนัด 1 pip = $1.00 (100 points ในโบรก 2 จุด)
+   if(StringFind(symbol, "XAU") >= 0 || StringFind(symbol, "GOLD") >= 0) {
+      return pips * 1.0;
+   }
+
+   // กรณีคู่เงิน Forex ทั่วไป: ยึดตามมาตรฐานสากล (EURUSD 1 pip = 0.0001)
+   int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   double point = SymbolInfoDouble(symbol, SYMBOL_POINT);
+   double pipMultiplier = (digits == 3 || digits == 5) ? 10.0 : 1.0;
+
+   return pips * point * pipMultiplier;
+}
+
 bool BuildTradeParameters(ENUM_DESIRED_POSITION target, STradeParameters &parameters) {
    parameters.isBuy = target == DESIRED_POSITION_BUY;
    parameters.entryPrice = SymbolInfoDouble(_Symbol, parameters.isBuy ? SYMBOL_ASK : SYMBOL_BID);
-   parameters.tradeSL = parameters.isBuy
-                        ? LastPivotLow(_Symbol, PERIOD_CURRENT) - SLBuffer
-                        : LastPivotHigh(_Symbol, PERIOD_CURRENT) + SLBuffer;
+
+   // แปลง SLBuffer จากหน่วย Pips ให้เป็นระยะราคาตาม Symbol ปัจจุบัน
+   double bufferPrice = PipsToPrice(_Symbol, SLBuffer);
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+
+   double rawSL = parameters.isBuy
+                  ? LastPivotLow(_Symbol, PERIOD_CURRENT) - bufferPrice
+                  : LastPivotHigh(_Symbol, PERIOD_CURRENT) + bufferPrice;
+
+   // ปัดเศษทศนิยมของราคา SL ให้ตรงกับ _Digits ของโบรกเกอร์เสมอ
+   parameters.tradeSL = NormalizeDouble(rawSL, digits);
 
    parameters.riskDistance = parameters.isBuy
                              ? parameters.entryPrice - parameters.tradeSL
