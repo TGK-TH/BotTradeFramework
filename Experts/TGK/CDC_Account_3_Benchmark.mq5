@@ -8,6 +8,11 @@ enum ENUM_POSITION_MODE {
    POSITION_MODE_THREE = 1
 };
 
+enum ENUM_RISK_MODE {
+   RISK_MODE_FIXED_USD = 0,        // Fixed USD
+   RISK_MODE_BALANCE_PERCENT = 1   // Percent of balance
+};
+
 #include <Trade/Trade.mqh>
 
 #include <BotTrade/Indicators/EMA.mqh>
@@ -28,20 +33,23 @@ CTrade trade;
 //======================
 // Inputs
 //======================
+input group "=== EMA ==="
 input int    FastEMA = 12;
 input int    SlowEMA = 26;
 
+input group "=== Position & Lot ==="
 input bool IsFixedLot = true;
 input double FixedLotValue = 0.10;
-
 input ENUM_POSITION_MODE PositionMode = POSITION_MODE_SINGLE;
-
-input double RiskUSD = 1000;
+input ENUM_RISK_MODE RiskMode = RISK_MODE_FIXED_USD;
+input double RiskValue = 1000;   // USD when Fixed / % of Balance when Percent
 input double MaxLot = 100.0;
-input double SLBuffer = 1.5;
 
+input group "=== Stop Loss ==="
+input double SLBuffer = 1.5;
 input bool SetSlAtLastPivot = false;
 
+input group "=== System ==="
 input long MagicNumber = 3003;
 input int  RetrySeconds = 5;
 
@@ -61,6 +69,16 @@ CTargetPositionReconciler positionReconciler;
 //| Expert initialization                                            |
 //+------------------------------------------------------------------+
 int OnInit() {
+   if(RiskValue <= 0) {
+      Print("RiskValue must be greater than 0.");
+      return(INIT_FAILED);
+   }
+
+   if(RiskMode == RISK_MODE_BALANCE_PERCENT && RiskValue >= 100.0) {
+      Print("RiskValue in percent mode must be less than 100.");
+      return(INIT_FAILED);
+   }
+
    fastHandle = iMA(_Symbol, PERIOD_CURRENT, FastEMA, 0, MODE_EMA, PRICE_CLOSE);
    slowHandle = iMA(_Symbol, PERIOD_CURRENT, SlowEMA, 0, MODE_EMA, PRICE_CLOSE);
 
@@ -310,12 +328,41 @@ bool ExecuteThreeTradePlan(const SThreeTradePlan &plan) {
    return allExecuted;
 }
 
+double ResolveRiskMoney() {
+   if(RiskMode == RISK_MODE_FIXED_USD)
+      return RiskValue;
+
+   return AccountInfoDouble(ACCOUNT_BALANCE) * (RiskValue / 100.0);
+}
+
+double PipsToPrice(string symbol, double pips) {
+   // กรณีทองคำ (XAU หรือ GOLD): ยึดตามความถนัด 1 pip = $1.00 (100 points ในโบรก 2 จุด)
+   if(StringFind(symbol, "XAU") >= 0 || StringFind(symbol, "GOLD") >= 0) {
+      return pips * 1.0;
+   }
+
+   // กรณีคู่เงิน Forex ทั่วไป: ยึดตามมาตรฐานสากล (EURUSD 1 pip = 0.0001)
+   int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   double point = SymbolInfoDouble(symbol, SYMBOL_POINT);
+   double pipMultiplier = (digits == 3 || digits == 5) ? 10.0 : 1.0;
+
+   return pips * point * pipMultiplier;
+}
+
 bool BuildTradeParameters(ENUM_DESIRED_POSITION target, STradeParameters &parameters) {
    parameters.isBuy = target == DESIRED_POSITION_BUY;
    parameters.entryPrice = SymbolInfoDouble(_Symbol, parameters.isBuy ? SYMBOL_ASK : SYMBOL_BID);
-   parameters.tradeSL = parameters.isBuy
-                        ? LastPivotLow(_Symbol, PERIOD_CURRENT) - SLBuffer
-                        : LastPivotHigh(_Symbol, PERIOD_CURRENT) + SLBuffer;
+
+   // แปลง SLBuffer จากหน่วย Pips ให้เป็นระยะราคาตาม Symbol ปัจจุบัน
+   double bufferPrice = PipsToPrice(_Symbol, SLBuffer);
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+
+   double rawSL = parameters.isBuy
+                  ? LastPivotLow(_Symbol, PERIOD_CURRENT) - bufferPrice
+                  : LastPivotHigh(_Symbol, PERIOD_CURRENT) + bufferPrice;
+
+   // ปัดเศษทศนิยมของราคา SL ให้ตรงกับ _Digits ของโบรกเกอร์เสมอ
+   parameters.tradeSL = NormalizeDouble(rawSL, digits);
 
    parameters.riskDistance = parameters.isBuy
                              ? parameters.entryPrice - parameters.tradeSL
@@ -331,7 +378,7 @@ bool BuildTradeParameters(ENUM_DESIRED_POSITION target, STradeParameters &parame
                               parameters.isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL,
                               parameters.entryPrice,
                               parameters.tradeSL,
-                              RiskUSD,
+                              ResolveRiskMoney(),
                               MaxLot
                            );
 
